@@ -11,11 +11,6 @@ export interface ValkeyCacheStoreOpts {
   client?: Redis | Cluster
 
   /**
-   * Defaults to "cluster" when `clusterUrl` or `startupNodes` is set.
-   */
-  mode?: "standalone" | "cluster" | "auto"
-
-  /**
    * Single Valkey Cluster endpoint. This can be an AWS ElastiCache
    * configuration endpoint host or a redis:// / rediss:// URL.
    */

@@ -43,7 +43,6 @@ await store.close()
 | `clientOpts` | `{}` | Options for the iovalkey client. |
 | `client` | | An iovalkey `Redis` or `Cluster` client to use. `close()` does not close it. |
 | `clusterUrl`, `startupNodes`, `clusterOptions` | | Connect to a Valkey Cluster. `clusterUrl` can be the configuration endpoint of AWS ElastiCache. |
-| `mode` | | `'standalone'` ignores the cluster options. `'cluster'` connects to a cluster on `localhost:6379` when none is given. |
 | `keyPrefix` | `clientOpts.keyPrefix` or `''` | Prefix of every key. |
 | `tracking` | `true` | Client-side caching. Not available with a cluster. |
 | `maxCount`, `maxSize` | no limit | Entries, and bytes of bodies, kept in the memory of the process by client-side caching. |
