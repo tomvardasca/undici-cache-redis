@@ -29,7 +29,8 @@ class ValkeyCacheManager {
   #client: Redis
 
   constructor (opts?: ValkeyCacheManagerOpts) {
-    this.#client = new Redis({ enableAutoPipelining: true, ...opts?.clientOpts })
+    // The methods take the key prefix: the client must not add one of its own
+    this.#client = new Redis({ enableAutoPipelining: true, ...opts?.clientOpts, keyPrefix: '' })
   }
 
   /**

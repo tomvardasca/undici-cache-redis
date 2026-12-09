@@ -15,9 +15,9 @@ test('invalidates response from cache manager', async (t) => {
 
   const keyPrefix = `${randomUUID()}:`
 
-  // In the ICC we use ValkeyCacheManager without any keyPrefix to have a single
-  // instance for all applications
-  const manager = new ValkeyCacheManager()
+  // One manager serves every application: the key prefix is an argument of
+  // its methods, and the one of its client options is ignored
+  const manager = new ValkeyCacheManager({ clientOpts: { keyPrefix: 'ignored:' } })
   t.after(() => manager.close())
 
   let requestsToOrigin = 0
