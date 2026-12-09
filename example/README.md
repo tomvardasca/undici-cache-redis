@@ -69,7 +69,7 @@ Demonstrates basic caching functionality with performance tracking:
 
 ### Advanced Example (`advanced-client.ts`)
 Shows advanced caching patterns:
-- Cache stampede protection
+- Concurrent misses (the cache does not merge them)
 - Conditional caching logic
 - Cache warming strategies
 - Analytics and monitoring

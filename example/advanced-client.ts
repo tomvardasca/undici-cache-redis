@@ -36,9 +36,10 @@ async function createAdvancedAgent () {
   return { agent, cacheStore }
 }
 
-// Demonstrate cache stampede protection
+// Concurrent requests for a URL that is not cached yet. The cache does not
+// merge them: every one reaches the origin, and the next request is a hit.
 async function demonstrateCacheStampede () {
-  console.info('\n=== Cache Stampede Protection Demo ===\n')
+  console.info('\n=== Concurrent Misses Demo ===\n')
 
   const { agent: sharedAgent, cacheStore } = await createAdvancedAgent()
   const cacheManager = new ValkeyCacheManager({
@@ -70,7 +71,7 @@ async function demonstrateCacheStampede () {
         console.info({
           client: i,
           duration: duration + 'ms',
-          cached: response.headers.get('x-cache-hit') === 'true' || response.headers.get('x-undici-cache') === 'hit'
+          cached: response.headers.has('age')
         }, `Fetch request ${i} completed`)
         return { client: i, duration, data }
       })
@@ -81,7 +82,7 @@ async function demonstrateCacheStampede () {
 
   console.info({
     totalTime: Date.now() - startTime + 'ms',
-    message: 'All fetch requests completed. Only one should have hit the origin server.'
+    message: 'All fetch requests completed. Concurrent misses are not merged: each one reached the origin server.'
   })
 
   // Cleanup

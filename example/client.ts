@@ -99,9 +99,8 @@ async function makeRequestWithAgent (agent: Dispatcher, method: Dispatcher.HttpM
     const response = await agent.request(options)
     const data = await response.body.json() as any
 
-    // Check if response came from cache
-    const fromCache = response.headers['x-cache-hit'] === 'true' ||
-                     response.headers['x-undici-cache'] === 'hit'
+    // The cache interceptor adds Age to the responses it answers
+    const fromCache = response.headers.age !== undefined
 
     const perfData = tracker.endRequest(requestId)
     if (perfData) {
@@ -139,9 +138,8 @@ async function makeRequestWithFetch (method: string, path: string, body?: object
     const response = await fetch(`${API_BASE_URL}${path}`, options)
     const data = await response.json() as any
 
-    // Check if response came from cache (fetch with undici agent)
-    const fromCache = response.headers.get('x-cache-hit') === 'true' ||
-                     response.headers.get('x-undici-cache') === 'hit'
+    // The cache interceptor adds Age to the responses it answers
+    const fromCache = response.headers.has('age')
 
     const perfData = tracker.endRequest(requestId)
     if (perfData) {

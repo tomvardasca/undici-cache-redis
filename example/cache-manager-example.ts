@@ -28,12 +28,13 @@ async function demonstrateCacheManagement () {
   try {
     console.info('--- Step 1: Populate cache with tagged entries ---\n')
 
-    // Make requests to populate cache
-    await fetch(`${API_BASE_URL}/api/products`)
-    await fetch(`${API_BASE_URL}/api/products/1`)
-    await fetch(`${API_BASE_URL}/api/products/2`)
-    await fetch(`${API_BASE_URL}/api/products/category/electronics`)
-    await fetch(`${API_BASE_URL}/api/stats`)
+    // Make requests to populate cache. A response is stored when its body
+    // was read to the end.
+    await (await fetch(`${API_BASE_URL}/api/products`)).text()
+    await (await fetch(`${API_BASE_URL}/api/products/1`)).text()
+    await (await fetch(`${API_BASE_URL}/api/products/2`)).text()
+    await (await fetch(`${API_BASE_URL}/api/products/category/electronics`)).text()
+    await (await fetch(`${API_BASE_URL}/api/stats`)).text()
 
     // Show current cache state
     let totalEntries = 0
@@ -91,9 +92,9 @@ async function demonstrateCacheManagement () {
     console.info('\n--- Step 3: Advanced cache analysis ---\n')
 
     // Repopulate cache for analysis
-    await fetch(`${API_BASE_URL}/api/products`)
-    await fetch(`${API_BASE_URL}/api/products/1`)
-    await fetch(`${API_BASE_URL}/api/recommendations/user123`)
+    await (await fetch(`${API_BASE_URL}/api/products`)).text()
+    await (await fetch(`${API_BASE_URL}/api/products/1`)).text()
+    await (await fetch(`${API_BASE_URL}/api/recommendations/user123`)).text()
 
     // Wait for cache to be populated
     await new Promise(resolve => setTimeout(resolve, 100))
