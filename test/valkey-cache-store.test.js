@@ -7,6 +7,7 @@ const { once } = require('node:events')
 const { setTimeout: sleep } = require('node:timers/promises')
 const { Redis } = require('iovalkey')
 const ValkeyCacheStore = require('../lib/valkey-cache-store')
+const { defineScripts, writeEntry } = require('../lib/entries.js')
 const { getAllKeys, cleanValkey } = require('./helper.js')
 
 const ORIGIN = 'http://test-origin-1'
@@ -259,6 +260,22 @@ test('entries and tags expire, and a tag lists an entry for as long as it can ex
   between(shortTag, 0, 10_000)
   between(longTag, 50_000, 60_000)
   strictEqual(await redis.pttl(keys[1]), -1)
+})
+
+test('a write that the server expires at once leaves the other variants listed', async (t) => {
+  await cleanValkey()
+  const redis = new Redis()
+  t.after(() => redis.quit())
+  defineScripts(redis)
+  const writeVariant = (vary, deleteAt) =>
+    writeEntry({ client: redis, keyPrefix: '' }, 'GET', { origin: ORIGIN, path: '/', vary, tags: [], deleteAt }, [])
+
+  await writeVariant({ a: '1', b: '1' }, Date.now() + 10_000)
+  // What a clock behind the server's makes of a response with a short life
+  await writeVariant({ c: '1' }, Date.now() - 1000)
+
+  const [key] = await getAllKeys()
+  strictEqual(await redis.hget(key, 'names'), '\nGET:a,b\n')
 })
 
 test('deleteKeys deletes the entries of a method, delete those of the URL', async (t) => {
