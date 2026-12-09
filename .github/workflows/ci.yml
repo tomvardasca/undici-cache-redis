@@ -129,3 +129,28 @@ jobs:
 
       - name: Run Tests
         run: npm run test:typescript
+
+  model-check:
+    name: TLA+ Models
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Git Checkout
+        uses: actions/checkout@0c366fd6a839edf440554fa01a7085ccba70ac98
+
+      - name: Setup Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+
+      - name: Cache the Model Checker
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/tla
+          key: tla-checker-0.24.11-${{ runner.os }}
+
+      - name: Install the Model Checker
+        run: command -v tla || cargo install tla-checker --version 0.24.11 --locked
+
+      - name: Check the Models
+        run: npm run test:tla
