@@ -151,9 +151,12 @@ npm run valkey        # Valkey 9 and a 3-node cluster, with Docker
 npm test
 npm run test:cluster
 npm run test:typescript   # type-checks everything
+npm run test:tla      # model-checks the TLA+ models, needs tla-checker
 npm run lint
 npm run build         # JavaScript and type declarations in dist/
 ```
+
+[tla/](./tla/README.md) has TLA+ models of the tag, tracking and lookup rules. They are checked with [tla-checker](https://github.com/fabracht/tla-rs).
 
 `node benchmarks/pods.ts` measures the store alone, with several processes that share one server. See [benchmarks/README.md](./benchmarks/README.md).
 

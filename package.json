@@ -19,6 +19,7 @@
     "test:cluster": "node --test --test-concurrency=1 ./test/cluster/*.test.ts",
     "test:typescript": "tsc",
     "test:mutation": "stryker run",
+    "test:tla": "node tla/check.ts",
     "example:server": "node example/server.ts",
     "example:client": "node example/client.ts",
     "example:advanced": "node example/advanced-client.ts",

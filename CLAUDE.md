@@ -39,6 +39,10 @@ Rules that keep it race-safe:
 - The tag fields of an entry are written before the entry: in the same script on a standalone server, in earlier script calls on a Cluster.
 - The tracking cache only keeps an entry when no more specific variant can exist (`mostSpecific` of `findEntry`), because it does not see the other variants of the URL.
 
+### TLA+ Models
+
+`tla/` has four models of the rules above: `Versions` (the version check of the tracking cache), `Tags`, `Tracking` and `Lookup`. `tla/check.ts` runs each model as the code is, which must pass, and with one mistake switched on, which must break a named property. A change to the scripts, `findEntry()`, the tracking cache or `#subscribe()` needs the same change in the model. See tla/README.md.
+
 ## Development Commands
 
 ### Testing
@@ -60,6 +64,9 @@ npm run build
 
 # Run mutation testing on lib/ (Stryker, about 90 minutes with one worker)
 npm run test:mutation
+
+# Model-check the TLA+ models in tla/ (needs `cargo install tla-checker --version 0.24.11`)
+npm run test:tla
 ```
 
 ### Benchmarking
