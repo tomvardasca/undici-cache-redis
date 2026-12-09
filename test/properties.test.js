@@ -136,7 +136,7 @@ class Get {
 
     for (const headers of this.headerOrder) {
       // The live variants that match on the most headers. Any of them will do.
-      const matching = variants.filter(variant => varyMatches(variant.vary, headers))
+      const matching = variants.filter(variant => !variant.vary || varyMatches(variant.vary, headers))
       const specificity = variant => Object.keys(variant.vary ?? {}).length
       const most = Math.max(...matching.map(specificity))
       const expected = matching.filter(variant => specificity(variant) === most).map(variant => variant.body)
