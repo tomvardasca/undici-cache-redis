@@ -58,8 +58,6 @@ export interface ValkeyCacheStoreOpts {
 }
 
 export interface ValkeyCacheManagerOpts {
-  clientConfigKeyspaceEventNotify?: boolean
-
   clientOpts?: RedisOptions
 }
 
@@ -93,15 +91,13 @@ export interface CacheEntry {
   deleteAt: number;
 }
 
-declare class ValkeyCacheManager extends EventEmitter{
+declare class ValkeyCacheManager {
   constructor(opts?: ValkeyCacheManagerOpts);
 
   streamEntries(
     callback: (entry: CacheEntry) => Promise<unknown> | unknown,
     keyPrefix: string,
   ): Promise<void>
-
-  subscribe(): Promise<void>
 
   getResponseById(id: string, keyPrefix: string): Promise<string | null>
 

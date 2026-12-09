@@ -90,17 +90,6 @@ const manager = new ValkeyCacheManager({
   clientOpts: { host: 'localhost', port: 6379 }
 })
 
-// Subscribe to cache events
-await manager.subscribe()
-
-manager.on('add-entry', (entry) => {
-  console.log('Cache entry added:', entry.path, entry.cacheTags)
-})
-
-manager.on('delete-entry', ({ id, keyPrefix }) => {
-  console.log('Cache entry deleted:', id)
-})
-
 // Analyze cache contents
 await manager.streamEntries((entry) => {
   console.log(`Entry: ${entry.path}, Tags: [${entry.cacheTags.join(', ')}]`)
@@ -135,17 +124,6 @@ const manager = new ValkeyCacheManager({
     host: 'localhost',
     port: 6379
   }
-})
-
-// Subscribe to cache events
-await manager.subscribe()
-
-manager.on('add-entry', (entry) => {
-  console.log('Cache entry added:', entry.id)
-})
-
-manager.on('delete-entry', ({ id, keyPrefix }) => {
-  console.log('Cache entry deleted:', id)
 })
 
 // Stream all cache entries

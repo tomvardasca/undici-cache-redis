@@ -4,26 +4,6 @@ services:
       - "127.0.0.1:6379:6379"
     image: "valkey/valkey:9.1"
 
-  preconfigured-valkey:
-    ports:
-      - "127.0.0.1:6389:6379"
-    image: "valkey/valkey:9.1"
-    volumes:
-      - ${PWD}/test/__fixtures__/preconfigured-valkey.conf:/usr/local/etc/valkey/valkey.conf
-    command:
-      - valkey-server
-      - /usr/local/etc/valkey/valkey.conf
-
-  misconfigured-valkey:
-    ports:
-      - "127.0.0.1:6399:6379"
-    image: "valkey/valkey:9.1"
-    volumes:
-      - ${PWD}/test/__fixtures__/misconfigured-valkey.conf:/usr/local/etc/valkey/valkey.conf
-    command:
-      - valkey-server
-      - /usr/local/etc/valkey/valkey.conf
-
   # Three-master cluster in one container, so that the node addresses it
   # announces (127.0.0.1:7000-7002) also work from the host
   valkey-cluster:

@@ -10,34 +10,6 @@ const { Client, interceptors } = require('undici')
 const { ValkeyCacheManager, ValkeyCacheStore } = require('../index.js')
 const { cleanValkey } = require('./helper.js')
 
-test('cache manager works when notify-keyspace-events is configured on the server', async (t) => {
-  await cleanValkey()
-
-  const manager = new ValkeyCacheManager({
-    clientConfigKeyspaceEventNotify: false,
-    clientOpts: { url: 'http://localhost:6389' }
-  })
-  await manager.subscribe()
-
-  t.after(async () => {
-    await manager.close()
-  })
-})
-
-test('cache manager fails when notify-keyspace-events is NOT configured on the server', async (t) => {
-  await cleanValkey()
-
-  const manager = new ValkeyCacheManager({
-    clientConfigKeyspaceEventNotify: true,
-    clientOpts: { host: 'localhost', port: 6399 }
-  })
-
-  await assert.rejects(manager.subscribe)
-  t.after(async () => {
-    await manager.close()
-  })
-})
-
 test('invalidates response from cache manager', async (t) => {
   await cleanValkey()
 
@@ -46,7 +18,6 @@ test('invalidates response from cache manager', async (t) => {
   // In the ICC we use ValkeyCacheManager without any keyPrefix to have a single
   // instance for all applications
   const manager = new ValkeyCacheManager()
-  await manager.subscribe()
   t.after(() => manager.close())
 
   let requestsToOrigin = 0

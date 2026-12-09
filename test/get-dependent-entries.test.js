@@ -104,7 +104,6 @@ test('should stream cache entries', async (t) => {
 
   // Getting all request from the manager
   const manager = new ValkeyCacheManager()
-  await manager.subscribe()
   t.after(() => manager.close())
 
   const allEntries = []

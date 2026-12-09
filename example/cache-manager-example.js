@@ -62,31 +62,7 @@ async function demonstrateCacheManagement () {
       }
     }
 
-    console.info('\n--- Step 2: Subscribe to cache events ---\n')
-
-    // Subscribe to cache manager events
-    await cacheManager.subscribe()
-
-    cacheManager.on('add-entry', (entry) => {
-      console.info(`✅ Cache entry added: ${entry.path} [${entry.cacheTags.join(', ')}]`)
-    })
-
-    cacheManager.on('delete-entry', ({ id, keyPrefix }) => {
-      console.info(`❌ Cache entry deleted: ${id}`)
-    })
-
-    cacheManager.on('error', (err) => {
-      console.error(`🚨 Cache manager error: ${err.message}`)
-    })
-
-    // Make a new request to trigger add-entry event
-    console.info('Making new request to trigger cache events...')
-    await fetch(`${API_BASE_URL}/api/products/3`)
-
-    // Wait for events to be processed
-    await new Promise(resolve => setTimeout(resolve, 100))
-
-    console.info('\n--- Step 3: Cache invalidation by tags ---\n')
+    console.info('\n--- Step 2: Cache invalidation by tags ---\n')
 
     console.info('Before invalidation:')
     let beforeCount = 0
@@ -113,7 +89,7 @@ async function demonstrateCacheManagement () {
       console.info(`  📄 ${entry}`)
     }
 
-    console.info('\n--- Step 4: Advanced cache analysis ---\n')
+    console.info('\n--- Step 3: Advanced cache analysis ---\n')
 
     // Repopulate cache for analysis
     await fetch(`${API_BASE_URL}/api/products`)
@@ -168,7 +144,7 @@ async function demonstrateCacheManagement () {
       console.info(`  ⏰ Cache age spread: ${ageMs}ms`)
     }
 
-    console.info('\n--- Step 5: Selective cache cleanup ---\n')
+    console.info('\n--- Step 4: Selective cache cleanup ---\n')
 
     // Find entries with specific characteristics
     const entriesToDelete = []
@@ -197,7 +173,7 @@ async function demonstrateCacheManagement () {
     }, '')
     console.info(`📊 Final total entries: ${finalCount}`)
 
-    console.info('\n--- Step 6: Get cache entry details ---\n')
+    console.info('\n--- Step 5: Get cache entry details ---\n')
 
     // Demonstrate getting response body by ID
     let sampleEntryId = null
