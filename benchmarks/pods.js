@@ -7,6 +7,10 @@
 //   node benchmarks/pods.js [--host localhost] [--pods 4] [--concurrency 16]
 //     [--duration 4] [--noise 100000] [--ratios 0.2,0.45,0.75,0.95]
 //     [--workloads longtail,refresh,uncacheable] [--tracking on|off] [--lib path/to/another/version]
+//     [--variants 1] [--body 2048]
+//
+// With --variants above 1, every hot URL has that many Vary variants and a
+// lookup asks for one of them.
 //
 // Workloads, by what a request that is not a hit does:
 //   longtail     a new URL of this pod, fetched and cached
@@ -32,29 +36,40 @@ const { values: args } = parseArgs({
     ratios: { type: 'string', default: '0.2,0.45,0.75,0.95' },
     workloads: { type: 'string', default: 'longtail,refresh,uncacheable' },
     tracking: { type: 'string', default: 'on' },
+    variants: { type: 'string', default: '1' },
+    body: { type: 'string', default: '2048' },
     worker: { type: 'boolean', default: false },
     pod: { type: 'string', default: '0' }
   }
 })
 
 const KEYS = Number(args.keys)
-const BODY = Buffer.alloc(2048, 'x')
+const VARIANTS = Number(args.variants)
+const BODY = Buffer.alloc(Number(args.body), 'x')
 const ORIGIN = 'http://bench.local'
 
-const cacheKey = (path, i) => ({
+// Half of the URLs vary on accept-encoding. With --variants they also all
+// vary on accept-language.
+const varyHeaders = (i, variant) => ({
+  ...(i % 2 === 0 ? { 'accept-encoding': 'gzip' } : undefined),
+  ...(VARIANTS > 1 ? { 'accept-language': `l${variant}` } : undefined)
+})
+
+const cacheKey = (path, i, variant = 0) => ({
   origin: ORIGIN,
   method: 'GET',
   path,
-  headers: i % 2 === 0 ? { 'accept-encoding': 'gzip', 'user-agent': 'bench' } : { 'user-agent': 'bench' }
+  headers: { ...varyHeaders(i, variant), 'user-agent': 'bench' }
 })
 
-function cachedValue (i) {
+function cachedValue (i, variant) {
   const now = Date.now()
+  const vary = varyHeaders(i, variant)
   return {
     statusCode: 200,
     statusMessage: 'OK',
     headers: { 'content-type': 'text/plain', 'cache-tags': `t${i % 10},all` },
-    vary: i % 2 === 0 ? { 'accept-encoding': 'gzip' } : undefined,
+    vary: Object.keys(vary).length > 0 ? vary : undefined,
     cachedAt: now,
     staleAt: now + 600_000,
     deleteAt: now + 600_000,
@@ -62,20 +77,20 @@ function cachedValue (i) {
   }
 }
 
-async function write (store, path, i) {
-  const stream = store.createWriteStream(cacheKey(path, i), cachedValue(i))
+async function write (store, path, i, variant = 0) {
+  const stream = store.createWriteStream(cacheKey(path, i, variant), cachedValue(i, variant))
   stream.end(BODY)
   await once(stream, 'finish')
 }
 
 function loadStore () {
   const lib = require(resolve(args.lib, 'index.js'))
-  return lib.ValkeyCacheStore ?? lib
+  return lib.ValkeyCacheStore ?? lib.RedisCacheStore ?? lib
 }
 
 // A store whose commands are attributed to the lookup that sent them, to
 // know which lookups were answered from the pod's own memory
-async function createCountingStore (ValkeyCacheStore, requestContext) {
+async function createCountingStore (RedisCacheStore, requestContext, counters) {
   let sent = 0
   const redis = new Redis({ host: args.host, enableAutoPipelining: true })
   const client = new Proxy(redis, {
@@ -84,6 +99,7 @@ async function createCountingStore (ValkeyCacheStore, requestContext) {
       if (typeof value !== 'function') return value
       return (...commandArgs) => {
         sent++
+        counters.sent++
         const context = requestContext.getStore()
         if (context) context.commands++
         return value.apply(target, commandArgs)
@@ -93,20 +109,21 @@ async function createCountingStore (ValkeyCacheStore, requestContext) {
 
   const opts = { tracking: args.tracking === 'on', cacheTagsHeader: 'cache-tags', errorCallback: () => {} }
   // clientOpts too: some versions connect their tracking subscriber with it
-  const store = new ValkeyCacheStore({ ...opts, client, clientOpts: { host: args.host } })
+  const store = new RedisCacheStore({ ...opts, client, clientOpts: { host: args.host } })
   await store.get(cacheKey('/probe', 0))
   if (sent > 0) return { store, countsCommands: true }
 
   // This version doesn't support `client`
   await store.close().catch(() => {})
   redis.disconnect()
-  return { store: new ValkeyCacheStore({ ...opts, clientOpts: { host: args.host } }), countsCommands: false }
+  return { store: new RedisCacheStore({ ...opts, clientOpts: { host: args.host } }), countsCommands: false }
 }
 
 async function worker () {
   const pod = Number(args.pod)
   const requestContext = new AsyncLocalStorage()
-  const { store, countsCommands } = await createCountingStore(loadStore(), requestContext)
+  const counters = { sent: 0 }
+  const { store, countsCommands } = await createCountingStore(loadStore(), requestContext, counters)
 
   // Let tracking start
   await new Promise(resolve => setTimeout(resolve, 300))
@@ -120,7 +137,7 @@ async function worker () {
     },
     refresh: async () => {
       const n = Math.floor(Math.random() * KEYS)
-      await write(store, `/item/${n}`, n)
+      await write(store, `/item/${n}`, n, n % VARIANTS)
     },
     uncacheable: (i) => store.get(cacheKey(`/uncacheable/${i % KEYS}`, i))
   }
@@ -131,6 +148,7 @@ async function worker () {
     let hits = 0
     let lookups = 0
     let localLookups = 0
+    counters.sent = 0
 
     await Promise.all(Array.from({ length: Number(args.concurrency) }, async () => {
       while (Date.now() < until) {
@@ -139,7 +157,7 @@ async function worker () {
         if (Math.random() < ratio) {
           const context = { commands: 0 }
           const n = i % KEYS
-          const result = await requestContext.run(context, () => store.get(cacheKey(`/item/${n}`, n)))
+          const result = await requestContext.run(context, () => store.get(cacheKey(`/item/${n}`, n, i % VARIANTS)))
           lookups++
           if (result) hits++
           if (context.commands === 0) localLookups++
@@ -153,7 +171,7 @@ async function worker () {
       }
     }))
 
-    process.send({ ops, hits, lookups, localLookups: countsCommands ? localLookups : null, latencies })
+    process.send({ ops, hits, lookups, localLookups: countsCommands ? localLookups : null, sent: countsCommands ? counters.sent : null, latencies })
   })
 }
 
@@ -165,10 +183,12 @@ async function coordinator () {
   }
 
   // The hot URLs every pod requests
-  const ValkeyCacheStore = loadStore()
-  const seeder = new ValkeyCacheStore({ clientOpts: { host: args.host }, tracking: false, cacheTagsHeader: 'cache-tags', errorCallback: () => {} })
+  const RedisCacheStore = loadStore()
+  const seeder = new RedisCacheStore({ clientOpts: { host: args.host }, tracking: false, cacheTagsHeader: 'cache-tags', errorCallback: () => {} })
   for (let i = 0; i < KEYS; i += 100) {
-    await Promise.all(Array.from({ length: 100 }, (_, j) => write(seeder, `/item/${i + j}`, i + j)))
+    for (let variant = 0; variant < VARIANTS; variant++) {
+      await Promise.all(Array.from({ length: 100 }, (_, j) => write(seeder, `/item/${i + j}`, i + j, variant)))
+    }
   }
   await seeder.close()
 
@@ -221,7 +241,10 @@ async function coordinator () {
         hitRatio: sum('hits') / ops,
         lookupHitRatio: sum('hits') / sum('lookups'),
         localLookupRatio: results.every(result => result.localLookups !== null) ? sum('localLookups') / sum('lookups') : null,
-        commandsPerRequest: calls / ops
+        // Commands the server ran, including those run by scripts, and
+        // commands the pods sent
+        commandsPerRequest: calls / ops,
+        sentPerRequest: results.every(result => result.sent !== null) ? sum('sent') / ops : null
       }))
     }
   }
