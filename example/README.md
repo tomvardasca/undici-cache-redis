@@ -29,7 +29,7 @@ This example demonstrates a production-ready implementation of `undici-cache-val
 
 ## Prerequisites
 
-- Node.js >= 18.0.0
+- Node.js >= 22.18.0
 - Valkey running locally (default port 6379)
 
 ## Setup
@@ -50,31 +50,31 @@ npm run valkey
 
 3. Start the API server:
 ```bash
-node server.js
+node server.ts
 ```
 
 4. In another terminal, run the client demonstration:
 ```bash
-node client.js
+node client.ts
 ```
 
 ## Available Examples
 
-### Basic Example (`client.js`)
+### Basic Example (`client.ts`)
 Demonstrates basic caching functionality with performance tracking:
 - Cache hits and misses
 - Tag-based invalidation 
 - Performance comparison
 - Works with both `agent.request()` and `fetch()`
 
-### Advanced Example (`advanced-client.js`)
+### Advanced Example (`advanced-client.ts`)
 Shows advanced caching patterns:
 - Cache stampede protection
 - Conditional caching logic
 - Cache warming strategies
 - Analytics and monitoring
 
-### Cache Manager Example (`cache-manager-example.js`)
+### Cache Manager Example (`cache-manager-example.ts`)
 Focuses on advanced cache management with `ValkeyCacheManager`:
 - Real-time cache event monitoring
 - Cache analysis and reporting
@@ -84,9 +84,9 @@ Focuses on advanced cache management with `ValkeyCacheManager`:
 
 Run any example:
 ```bash
-node client.js
-node advanced-client.js
-node cache-manager-example.js
+node client.ts
+node advanced-client.ts
+node cache-manager-example.ts
 ```
 
 ## What the Example Shows
@@ -168,7 +168,7 @@ If you encounter issues:
 2. Check Valkey connectivity: `valkey-cli -h localhost -p 6379 ping`
 3. Verify server is running on port 3000
 4. Check logs for error messages
-5. Ensure you're using Node.js >= 18.0.0
+5. Ensure you're using Node.js >= 22.18.0
 
 ## Performance Results
 

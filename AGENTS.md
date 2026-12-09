@@ -8,12 +8,20 @@ This is `undici-cache-valkey`, a Valkey cache store for Undici's cache intercept
 
 ### Core Architecture
 
-- **ValkeyCacheStore** (lib/valkey-cache-store.js): The cache store, implements Undici's cache store interface
-- **ValkeyCacheManager** (lib/valkey-cache-manager.js): Lists and deletes entries, for tools
-- **TrackingCache** (lib/tracking-cache.js): In-memory cache of the entries and misses a process read, kept valid by client-side tracking invalidations
-- **lib/entries.js**: Reads, writes and deletes entries, shared by the store and the manager. Holds the two Lua scripts.
-- **lib/keys.js**: The key layout, and the functions that build and parse keys, fields and ids
-- **lib/vary.js**: Vary normalization and matching
+- **ValkeyCacheStore** (lib/valkey-cache-store.ts): The cache store, implements Undici's cache store interface
+- **ValkeyCacheManager** (lib/valkey-cache-manager.ts): Lists and deletes entries, for tools
+- **TrackingCache** (lib/tracking-cache.ts): In-memory cache of the entries and misses a process read, kept valid by client-side tracking invalidations
+- **lib/entries.ts**: Reads, writes and deletes entries, shared by the store and the manager. Holds the two Lua scripts.
+- **lib/keys.ts**: The key layout, and the functions that build and parse keys, fields and ids
+- **lib/vary.ts**: Vary normalization and matching
+- **lib/types.ts**: The types of an Undici cache store, taken from Undici
+
+### TypeScript
+
+Everything is TypeScript. Node.js runs the files directly and removes the types, so:
+- Use only syntax that can be erased: no enums, namespaces or parameter properties.
+- Write the `.ts` extension in relative imports, and `import type` for types.
+- `npm run build` writes the published JavaScript and declarations to `dist/`. Tests and benchmarks run the sources.
 
 ### Key Storage Patterns
 
@@ -44,8 +52,11 @@ npm run valkey
 # Run the cluster tests (requires the valkey-cluster container)
 npm run test:cluster
 
-# Run TypeScript type checking
+# Type-check the library, tests, benchmarks and examples
 npm run test:typescript
+
+# Build the published package in dist/
+npm run build
 
 # Run mutation testing on lib/ (Stryker, about 90 minutes with one worker)
 npm run test:mutation
@@ -68,12 +79,12 @@ The benchmark script automatically:
 **Manual benchmarking** (for debugging):
 ```bash
 # Start backend server manually
-node example/server.js
+node example/server.ts
 
 # Run individual benchmark scenarios
-node benchmarks/bench-proxy-no-cache.js      # No caching baseline
-node benchmarks/bench-proxy-memory-cache.js  # In-memory caching  
-node benchmarks/bench-proxy-valkey-cache-only.js   # Valkey caching
+node benchmarks/bench-proxy-no-cache.ts      # No caching baseline
+node benchmarks/bench-proxy-memory-cache.ts  # In-memory caching  
+node benchmarks/bench-proxy-valkey-cache-only.ts   # Valkey caching
 ```
 
 ### Code Quality
@@ -91,7 +102,7 @@ Tests require a running Valkey instance. The project includes Docker Compose con
 - `plain-valkey` on port 6379 (default test target)
 - `valkey-cluster` on ports 7000-7002 (three-master cluster for `npm run test:cluster`)
 
-Test helper functions are available in test/helper.js:8 for Valkey cleanup and data compression utilities.
+Test helper functions are available in test/helper.ts:8 for Valkey cleanup and data compression utilities.
 
 ## Code Patterns
 

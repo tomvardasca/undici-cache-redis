@@ -25,7 +25,7 @@ This architecture tests the real-world scenario where an application (Server FOO
 
 ## Requirements
 
-- Node.js >= 20
+- Node.js >= 22.18
 - Valkey server running on localhost:6379
 - Backend API server (Server Bar) running on localhost:3000
 
@@ -45,7 +45,7 @@ docker run -p 6379:6379 valkey/valkey:9.1
 ```bash
 npm run example:server
 # or
-node example/server.js
+node example/server.ts
 ```
 
 ## Running Benchmarks
@@ -82,24 +82,24 @@ This will:
 
 ### Run individual benchmarks
 ```bash
-node benchmarks/bench-proxy-no-cache.js      # Test proxy without caching
-node benchmarks/bench-proxy-memory-cache.js  # Test proxy with in-memory cache
-node benchmarks/bench-proxy-valkey-cache.js   # Test proxy with Valkey cache
+node benchmarks/bench-proxy-no-cache.ts      # Test proxy without caching
+node benchmarks/bench-proxy-memory-cache.ts  # Test proxy with in-memory cache
+node benchmarks/bench-proxy-valkey-cache.ts   # Test proxy with Valkey cache
 ```
 
 ## Benchmark Scenarios
 
-### 1. No Cache (`bench-proxy-no-cache.js`)
+### 1. No Cache (`bench-proxy-no-cache.ts`)
 - Proxy server forwards all requests to backend without caching
 - Every request hits the backend API
 - Baseline performance measurement
 
-### 2. Memory Cache (`bench-proxy-memory-cache.js`)
+### 2. Memory Cache (`bench-proxy-memory-cache.ts`)
 - Proxy uses Undici's built-in memory cache interceptor
 - Cache is local to the proxy process
 - Fast but not shared across instances
 
-### 3. Valkey Cache (`bench-proxy-valkey-cache.js`)
+### 3. Valkey Cache (`bench-proxy-valkey-cache.ts`)
 - Proxy uses Valkey-backed cache with client-side tracking
 - Cache is shared across multiple proxy instances
 - Production-ready configuration with cache tags support
@@ -142,14 +142,14 @@ The backend server (Server Bar) simulates realistic API endpoints with 1ms CPU-b
 
 ## Proxy Server Configuration
 
-The proxy server (`proxy-server.js`) can be configured with environment variables:
+The proxy server (`proxy-server.ts`) can be configured with environment variables:
 - `CACHE_TYPE`: Type of cache to use (`none`, `memory`, `redis`)
 - `PROXY_PORT`: Port for the proxy server (default: 3001)
 - `BACKEND_URL`: URL of the backend API (default: http://localhost:3000)
 
 Example:
 ```bash
-CACHE_TYPE=redis PROXY_PORT=8080 node proxy-server.js
+CACHE_TYPE=redis PROXY_PORT=8080 node proxy-server.ts
 ```
 
 ## Interpreting Cache Performance
@@ -213,7 +213,7 @@ steps:
     run: npm install
     
   - name: Start Backend API Server
-    run: node example/server.js &
+    run: node example/server.ts &
     
   - name: Wait for Backend
     run: sleep 5

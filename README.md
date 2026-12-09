@@ -138,21 +138,24 @@ An `entries:{u}` key also expires as a whole, with its last field. The `volatile
 
 ## Requirements
 
-- Node.js 20 or later
+- Node.js 20.19 or later. The package is an ES module. CommonJS code loads it with `require()`.
 - Valkey 9.0 or later, with scripts (`EVALSHA`) allowed
 - Undici 7 or later
 
 ## Development
 
+The sources, tests, benchmarks and examples are TypeScript. Node.js 22.18 or later runs them directly, so only a release needs a build.
+
 ```bash
 npm run valkey        # Valkey 9 and a 3-node cluster, with Docker
 npm test
 npm run test:cluster
-npm run test:typescript
+npm run test:typescript   # type-checks everything
 npm run lint
+npm run build         # JavaScript and type declarations in dist/
 ```
 
-`node benchmarks/pods.js` measures the store alone, with several processes that share one server. See [benchmarks/README.md](./benchmarks/README.md).
+`node benchmarks/pods.ts` measures the store alone, with several processes that share one server. See [benchmarks/README.md](./benchmarks/README.md).
 
 ## License
 

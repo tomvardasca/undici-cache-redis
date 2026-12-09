@@ -23,8 +23,8 @@ fi
 
 # Check Node version
 NODE_VERSION=$(node -v | cut -d'v' -f2 | cut -d'.' -f1)
-if [ "$NODE_VERSION" -lt 18 ]; then
-    echo -e "${RED}Error: Node.js version must be >= 18.0.0${NC}"
+if [ "$NODE_VERSION" -lt 22 ]; then
+    echo -e "${RED}Error: Node.js version must be >= 22.18.0${NC}"
     exit 1
 fi
 
@@ -53,7 +53,7 @@ fi
 
 # Start the server in background
 echo -e "${YELLOW}Starting API server...${NC}"
-node server.js &
+node server.ts &
 SERVER_PID=$!
 
 # Wait for server to start
@@ -72,7 +72,7 @@ echo ""
 # Run the client demonstration
 echo -e "${YELLOW}Running cache demonstration...${NC}"
 echo ""
-node client.js
+node client.ts
 
 # Cleanup
 echo ""

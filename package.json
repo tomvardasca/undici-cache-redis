@@ -2,21 +2,26 @@
   "name": "undici-cache-valkey",
   "version": "1.0.0",
   "description": "An Undici cache store with a Valkey backend.",
-  "main": "index.js",
-  "directories": {
-    "lib": "lib"
-  },
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist",
+    "NOTICE"
+  ],
   "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "prepack": "npm run build",
     "lint": "eslint",
     "lint:fix": "eslint --fix",
     "valkey": "docker compose up -d",
-    "test": "node --test --test-concurrency=1 ./test/*.test.js",
-    "test:cluster": "node --test --test-concurrency=1 ./test/cluster/*.test.js",
-    "test:typescript": "tsd --files test/ && tsc ./index.d.ts --noEmit",
+    "test": "node --test --test-concurrency=1 ./test/*.test.ts",
+    "test:cluster": "node --test --test-concurrency=1 ./test/cluster/*.test.ts",
+    "test:typescript": "tsc",
     "test:mutation": "stryker run",
-    "example:server": "node example/server.js",
-    "example:client": "node example/client.js",
-    "example:advanced": "node example/advanced-client.js",
+    "example:server": "node example/server.ts",
+    "example:client": "node example/client.ts",
+    "example:advanced": "node example/advanced-client.ts",
     "example:docker:up": "cd example && docker-compose up -d",
     "example:docker:down": "cd example && docker-compose down",
     "example:run": "cd example && ./run-example.sh",
@@ -33,7 +38,6 @@
   ],
   "author": "Platformatic Inc. <info@platformatic.dev> (https://platformatichq.com)",
   "license": "Apache-2.0",
-  "types": "./index.d.ts",
   "bugs": {
     "url": "https://github.com/tomvardasca/undici-cache-redis/issues"
   },
@@ -42,17 +46,22 @@
     "iovalkey": "^0.3.3",
     "lru_map": "^0.4.1"
   },
+  "peerDependencies": {
+    "undici": ">=7.0.0"
+  },
   "devDependencies": {
     "@stryker-mutator/core": "^10.1.1",
     "@stryker-mutator/tap-runner": "^10.1.1",
+    "@types/atomic-sleep": "^1.0.1",
+    "@types/autocannon": "^7.12.7",
     "@types/node": "^24.0.0",
     "atomic-sleep": "^1.0.0",
     "autocannon": "^8.0.0",
     "eslint": "^9.32.0",
     "fast-check": "^4.11.0",
     "fastify": "^5.4.0",
+    "jiti": "^2.7.0",
     "neostandard": "^0.13.0",
-    "tsd": "^0.33.0",
     "typescript": "^5.9.2",
     "undici": "^7.13.0"
   }
