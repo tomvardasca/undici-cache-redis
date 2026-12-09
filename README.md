@@ -4,7 +4,7 @@ A [Valkey](https://valkey.io) cache store for the cache interceptor of [Undici](
 
 It started as a fork of [undici-cache-redis](https://github.com/platformatic/undici-cache-redis). It uses [iovalkey](https://github.com/valkey-io/iovalkey).
 
-- One command per lookup, and one script call per write plus one for each cache tag.
+- One command per lookup and one script call per write. On a Cluster a write sends one more for each cache tag.
 - Responses expire on the server. The store never scans the keyspace.
 - Client-side caching: a process answers repeated lookups from memory, and the server tells it when a URL changes.
 - Cache tags: delete every response that has a tag.
@@ -114,15 +114,16 @@ await manager.close()
 | Key | Type | Content |
 | --- | --- | --- |
 | `entries:{u}` | hash | One field for each cached response of the URL. A field holds the head of the response as JSON, a newline and the body. It expires at the `deleteAt` of the response. The `names` field lists the method and `Vary` header names of the responses written to the key. |
-| `tags:{t}` | hash | One field for each response written with the tag, named by the id of the response. It expires when the response does. |
+| `tags:{t}` | hash | One field for each response written with the tag, named by the id of the response. It expires at the latest `deleteAt` the response was written with. |
 
 The field of a response is `method:names:hash`. `names` are the header names of its `Vary`, and `hash` covers the values the request had for them. A lookup computes the field for each set of names it has seen and reads them, with `names`, in one `HMGET`. A URL that varies on other names costs one more command, once for each process.
 
-Both keys also expire as a whole, when their last field does. A hash with only field expirations is never evicted by the `volatile-*` policies.
+An `entries:{u}` key also expires as a whole, with its last field. The `volatile-*` policies can then evict it. A `tags:{t}` key has no expiration of its own, so they never evict it. Valkey removes it with its last field.
 
 ## Limits
 
-- Under memory pressure Valkey can evict a `tags:{t}` key. Responses with that tag are then not purged by `deleteTags()`, until they are written again. Give the server enough memory, or do not rely on tags with eviction.
+- An `allkeys-*` policy can evict a `tags:{t}` key. Responses with that tag are then not purged by `deleteTags()`, until they are written again. Use a `volatile-*` policy, or `noeviction`, when you purge by tag.
+- `deleteTags()` also deletes a response that was written again without the tag, while the old one could still exist.
 - `delete()` and `deleteKeys()` read the responses of the URL to find their tags, bodies included.
 - `deleteTags()` reads every member of the tag with one `HKEYS`.
 - Clocks: a response is served until its `deleteAt` on the clock of the process, and removed at `deleteAt` on the clock of the server.

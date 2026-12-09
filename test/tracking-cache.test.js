@@ -1,238 +1,112 @@
 'use strict'
 
 const { test } = require('node:test')
-const { strictEqual, deepStrictEqual, notStrictEqual } = require('node:assert')
-const TrackingCache = require('../lib/tracking-cache')
+const assert = require('node:assert/strict')
+const TrackingCache = require('../lib/tracking-cache.js')
 
-test('should override cache entries', async () => {
-  const cache = new TrackingCache()
+const request = (headers = {}, method = 'GET') => ({ origin: 'http://test.com', path: '/', method, headers })
 
-  // Fill the cache with a same entries
-  for (let i = 0; i < 10; i++) {
-    const entry = generateCacheEntry({ id: i, origin: 'http://test.com' })
-    cache.set(entry.key, entry.metadata, entry.value)
-  }
-
-  strictEqual(cache.count, 1)
-})
-
-test('should delete values when reaching a count threshold', async () => {
-  const maxCount = 5
-
-  const cache = new TrackingCache({ maxCount })
-  const entries = []
-
-  // Fill the cache
-  for (let i = 0; i < maxCount; i++) {
-    const entry = generateCacheEntry({ id: i, origin: `http://test-${i}.com` })
-    cache.set(entry.key, entry.metadata, entry.value)
-    entries.push(entry)
-  }
-
-  // Trigger first two entries for the lru
-  cache.get(entries[0].key)
-  cache.get(entries[1].key)
-
-  // Add an extra entry that should trigger the deletion
-  const entry = generateCacheEntry({ id: maxCount, origin: 'http://extra.com' })
-  cache.set(entry.key, entry.metadata, entry.value)
-  entries.push(entry)
-
-  strictEqual(cache.count, maxCount)
-
-  deepStrictEqual(cache.get(entries[0].key), entries[0].value)
-  deepStrictEqual(cache.get(entries[1].key), entries[1].value)
-  deepStrictEqual(cache.get(entries[2].key), undefined)
-  deepStrictEqual(cache.get(entries[3].key), entries[3].value)
-  deepStrictEqual(cache.get(entries[4].key), entries[4].value)
-})
-
-test('should delete values when reaching a size threshold', async () => {
-  const maxSize = 100
-  const bodySize = 10
-  const cacheSize = maxSize / bodySize
-
-  const cache = new TrackingCache({ maxSize })
-  const entries = []
-
-  // Fill the cache
-  for (let i = 0; i < cacheSize; i++) {
-    const entry = generateCacheEntry({
-      id: i,
-      origin: `http://test-${i}.com`,
-      body: i.toString().repeat(bodySize),
-    })
-    cache.set(entry.key, entry.metadata, entry.value)
-    entries.push(entry)
-  }
-
-  // Trigger first two entries for the lru
-  cache.get(entries[0].key)
-  cache.get(entries[1].key)
-
-  // Add an extra entry that should trigger the deletion
-  const entry = generateCacheEntry({
-    id: cacheSize,
-    origin: 'http://extra.com',
-    body: 'e'.repeat(bodySize),
-  })
-
-  cache.set(entry.key, entry.metadata, entry.value)
-  entries.push(entry)
-
-  strictEqual(cache.size, maxSize)
-
-  deepStrictEqual(cache.get(entries[0].key), entries[0].value)
-  deepStrictEqual(cache.get(entries[1].key), entries[1].value)
-  deepStrictEqual(cache.get(entries[2].key), undefined)
-  deepStrictEqual(cache.get(entries[3].key), entries[3].value)
-  deepStrictEqual(cache.get(entries[4].key), entries[4].value)
-})
-
-test('should respect unused vary directives', async (t) => {
-  const cache = new TrackingCache()
-
-  const entry1 = generateCacheEntry({
-    id: 'entry1',
-    origin: 'http://test.com',
-  })
-  cache.set(entry1.key, { vary: { 'Accept-Encoding': undefined } }, entry1.value)
-
-  strictEqual(cache.count, 1)
-
-  await t.test('should match with not relevant headers', () => {
-    deepStrictEqual(cache.get({ ...entry1.key, headers: { Cookie: 'foo=bar;' } }), entry1.value)
-  })
-
-  await t.test('should match with undefined headers', () => {
-    deepStrictEqual(cache.get({ ...entry1.key, headers: undefined }), entry1.value)
-  })
-
-  await t.test('should not match with a non-empty header', () => {
-    deepStrictEqual(cache.get({ ...entry1.key, headers: { 'Accept-Encoding': 'gzip' } }), undefined)
-  })
-})
-
-test('should respect vary directives', async (t) => {
-  const cache = new TrackingCache()
-
-  const entry1 = generateCacheEntry({
-    id: 'entry1',
-    origin: 'http://test.com',
-  })
-  cache.set(entry1.key, { vary: { 'Accept-Encoding': 'gzip' } }, entry1.value)
-
-  strictEqual(cache.count, 1)
-
-  await t.test('should not match with not relevant headers', () => {
-    deepStrictEqual(cache.get({ ...entry1.key, headers: { Cookie: 'foo=bar;' } }), undefined)
-  })
-
-  await t.test('should not match with undefined headers', () => {
-    deepStrictEqual(cache.get({ ...entry1.key, headers: undefined }), undefined)
-  })
-
-  await t.test('should not match with a wrong header value', () => {
-    deepStrictEqual(cache.get({ ...entry1.key, headers: { 'Accept-Encoding': 'deflate' } }), undefined)
-  })
-
-  await t.test('should match with the same header value', () => {
-    deepStrictEqual(cache.get({ ...entry1.key, headers: { 'Accept-Encoding': 'gzip' } }), entry1.value)
-  })
-})
-
-test('should return the most specific matching vary entry', async () => {
-  const cache = new TrackingCache()
-
-  const entry1 = generateCacheEntry({
-    id: 'entry1',
-    origin: 'http://test.com',
-    body: 'specific'
-  })
-  cache.set(entry1.key, {
-    vary: {
-      'test-header-1': 'foo',
-      'test-header-2': 'foo',
-      'test-header-3': 'foo'
-    }
-  }, entry1.value)
-
-  const entry2 = generateCacheEntry({
-    id: 'entry2',
-    origin: 'http://test.com',
-    body: 'generic'
-  })
-  cache.set(entry2.key, {
-    vary: {
-      'test-header-1': 'foo',
-      'test-header-2': 'foo'
-    }
-  }, entry2.value)
-
-  deepStrictEqual(cache.get({
-    ...entry1.key,
-    headers: {
-      'Test-Header-1': 'foo',
-      'Test-Header-2': 'foo',
-      'Test-Header-3': 'foo'
-    }
-  }), entry1.value)
-})
-
-test('should not return expired entries', async () => {
-  const cache = new TrackingCache()
-
-  const entry = generateCacheEntry({ id: 'entry1' })
-  cache.set(entry.key, entry.metadata, { ...entry.value, deleteAt: Date.now() - 1 })
-
-  strictEqual(cache.get(entry.key), undefined)
-  strictEqual(cache.count, 0)
-  strictEqual(cache.size, 0)
-})
-
-test('should only change the version of invalidated groups', async () => {
-  const cache = new TrackingCache()
-  const version = cache.version('group')
-
-  cache.deleteGroup('other')
-  strictEqual(cache.version('group'), version)
-
-  cache.deleteGroup('group')
-  const invalidated = cache.version('group')
-  notStrictEqual(invalidated, version)
-
-  cache.clear()
-  notStrictEqual(cache.version('group'), invalidated)
-})
-
-test('should remember misses until the group changes', async () => {
-  const cache = new TrackingCache()
-  const entry = generateCacheEntry({ id: 'entry1' })
-
-  strictEqual(cache.hasMiss('group'), false)
-  cache.setMiss('group')
-  strictEqual(cache.hasMiss('group'), true)
-
-  cache.deleteGroup('group')
-  strictEqual(cache.hasMiss('group'), false)
-
-  cache.setMiss('group')
-  cache.set(entry.key, entry.metadata, entry.value, 'group')
-  strictEqual(cache.hasMiss('group'), false)
-
-  cache.setMiss('group')
-  cache.clear()
-  strictEqual(cache.hasMiss('group'), false)
-})
-
-function generateCacheEntry ({ id, origin, body, metadata }) {
-  id = id ?? Math.random().toString(36).slice(2)
-  origin = origin ?? 'http://test.com'
-  body = body ?? 'test-body'
-
-  return {
-    key: { id, origin, path: '/foo', method: 'GET' },
-    value: { body: [body], deleteAt: Infinity },
-    metadata: {},
-  }
+function entry ({ body = 'body', vary, method = 'GET', deleteAt = Date.now() + 10_000 } = {}) {
+  return { method, vary, result: { statusCode: 200, deleteAt, body: [Buffer.from(body)] } }
 }
+
+test('returns the entry of the group that matches the method and the Vary values', () => {
+  const cache = new TrackingCache()
+  cache.set('group', 'gzip', entry({ body: 'gzip', vary: { 'accept-encoding': 'gzip' } }))
+  cache.set('group', 'none', entry({ body: 'none', vary: { 'accept-encoding': null } }))
+  cache.set('group', 'options', entry({ body: 'options', method: 'OPTIONS' }))
+
+  const body = (...args) => cache.get('group', request(...args))?.body.toString()
+  assert.equal(body({ 'Accept-Encoding': 'gzip' }), 'gzip')
+  assert.equal(body({}), 'none')
+  assert.equal(body({ 'accept-encoding': 'br' }), undefined)
+  assert.equal(body({}, 'OPTIONS'), 'options')
+  assert.equal(cache.get('other', request()), undefined)
+})
+
+test('an entry replaces the one with the same id', () => {
+  const cache = new TrackingCache()
+  cache.set('group', 'id', entry({ body: 'old' }))
+  cache.set('group', 'id', entry({ body: 'newer' }))
+
+  assert.equal(cache.get('group', request()).body.toString(), 'newer')
+  assert.equal(cache.count, 1)
+  assert.equal(cache.size, 5)
+})
+
+test('drops the least recently used groups above maxCount or maxSize', () => {
+  for (const opts of [{ maxCount: 3 }, { maxSize: 12 }]) {
+    const cache = new TrackingCache(opts)
+    for (const group of ['a', 'b', 'c']) cache.set(group, 'id', entry({ body: 'four' }))
+    cache.get('a', request())
+    cache.set('d', 'id', entry({ body: 'four' }))
+
+    assert.equal(cache.count, 3)
+    assert.equal(cache.size, 12)
+    assert.equal(cache.get('b', request()), undefined)
+    for (const group of ['a', 'c', 'd']) assert.ok(cache.get(group, request()), `group ${group} was dropped`)
+  }
+})
+
+test('does not return expired entries, and drops them', () => {
+  const cache = new TrackingCache()
+  cache.set('group', 'id', entry({ deleteAt: Date.now() }))
+
+  assert.equal(cache.get('group', request()), undefined)
+  assert.equal(cache.count, 0)
+  assert.equal(cache.size, 0)
+})
+
+test('deleteGroup drops the entries, the miss and the version of one group', () => {
+  const cache = new TrackingCache()
+  cache.set('a', 'id', entry())
+  cache.set('b', 'id', entry())
+  cache.setMiss('c')
+  cache.setMiss('d')
+  const versions = ['a', 'b', 'c', 'd'].map(group => cache.version(group))
+
+  cache.deleteGroup('a')
+  cache.deleteGroup('c')
+
+  assert.equal(cache.get('a', request()), undefined)
+  assert.ok(cache.get('b', request()))
+  assert.equal(cache.count, 1)
+  assert.equal(cache.size, 4)
+  assert.deepEqual([cache.hasMiss('c'), cache.hasMiss('d')], [false, true])
+  assert.deepEqual(['a', 'b', 'c', 'd'].map(group => cache.version(group) !== versions[['a', 'b', 'c', 'd'].indexOf(group)]), [true, false, true, false])
+})
+
+test('a write to a group forgets its miss', () => {
+  const cache = new TrackingCache()
+  cache.setMiss('group')
+  cache.set('group', 'id', entry())
+
+  assert.equal(cache.hasMiss('group'), false)
+})
+
+test('clear drops everything and changes every version', () => {
+  const cache = new TrackingCache()
+  cache.set('a', 'id', entry())
+  cache.setMiss('b')
+  const versions = [cache.version('a'), cache.version('b'), cache.version('c')]
+
+  cache.clear()
+
+  assert.equal(cache.get('a', request()), undefined)
+  assert.equal(cache.hasMiss('b'), false)
+  assert.deepEqual([cache.count, cache.size], [0, 0])
+  for (const [i, group] of ['a', 'b', 'c'].entries()) assert.notEqual(cache.version(group), versions[i])
+})
+
+test('versions still change after the invalidations of many groups', () => {
+  const cache = new TrackingCache()
+  const version = cache.version('first')
+  cache.deleteGroup('first')
+  const invalidated = cache.version('first')
+  assert.notEqual(invalidated, version)
+
+  // The per-group versions are reset to stay bounded
+  for (let i = 0; i < 10_000; i++) cache.deleteGroup(`group ${i}`)
+  assert.ok(cache.version('first') >= invalidated)
+  assert.notEqual(cache.version('never invalidated'), version)
+})

@@ -224,7 +224,7 @@ test('prefixes every key, with keyPrefix or clientOpts.keyPrefix', async (t) => 
   deepStrictEqual((await getAllKeys()).map(key => key.slice(0, 2)).sort(), ['a:', 'a:', 'b:', 'b:'])
 })
 
-test('every key and field expires, and keys and tags live as long as their longest entry', async (t) => {
+test('entries and tags expire, and a tag lists an entry for as long as it can exist', async (t) => {
   await cleanValkey()
   const redis = new Redis()
   t.after(() => redis.quit())
@@ -232,28 +232,33 @@ test('every key and field expires, and keys and tags live as long as their longe
 
   const writeVariant = (encoding, ttl) =>
     write(store, request('/', { 'accept-encoding': encoding }), response({ ttl, tags: ['foo'], vary: { 'accept-encoding': encoding } }))
-  const between = (ttl, min, max) => ok(ttl > min && ttl <= max, `ttl ${ttl} is not in ${min}..${max}`)
+  // The server's clock can differ from this one by some milliseconds
+  const between = (ttl, min, max) => ok(ttl > min && ttl <= max + 1000, `ttl ${ttl} is not in ${min}..${max}`)
+  const fieldTtls = async (key) => {
+    const fields = (await redis.hkeys(key)).filter(field => field !== 'names')
+    return (await redis.call('HPTTL', key, 'FIELDS', fields.length, ...fields)).sort((a, b) => a - b)
+  }
 
   await writeVariant('gzip', 60_000)
   await writeVariant('br', 10_000)
   // The same variant again, with a shorter life: its tag must not expire earlier
   await writeVariant('gzip', 30_000)
 
-  const keys = await getAllKeys()
+  const keys = (await getAllKeys()).sort()
   strictEqual(keys.length, 2)
-  for (const key of keys) {
-    between(await redis.pttl(key), 50_000, 60_000)
 
-    const fields = (await redis.hkeys(key)).filter(field => field !== 'names')
-    const ttls = (await redis.call('HPTTL', key, 'FIELDS', fields.length, ...fields)).sort((a, b) => a - b)
-    strictEqual(ttls.length, 2)
-    between(ttls[0], 0, 10_000)
-    if (key.includes('tags:')) {
-      between(ttls[1], 50_000, 60_000)
-    } else {
-      between(ttls[1], 20_000, 30_000)
-    }
-  }
+  // The entries key expires with its longest entry, so that the volatile-*
+  // eviction policies can evict it
+  const [shortEntry, longEntry] = await fieldTtls(keys[0])
+  between(shortEntry, 0, 10_000)
+  between(longEntry, 20_000, 30_000)
+  between(await redis.pttl(keys[0]), 50_000, 60_000)
+
+  // The tags key must not be evicted by them, so only its fields expire
+  const [shortTag, longTag] = await fieldTtls(keys[1])
+  between(shortTag, 0, 10_000)
+  between(longTag, 50_000, 60_000)
+  strictEqual(await redis.pttl(keys[1]), -1)
 })
 
 test('deleteKeys deletes the entries of a method, delete those of the URL', async (t) => {

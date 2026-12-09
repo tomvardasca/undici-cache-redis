@@ -20,7 +20,7 @@ This is `undici-cache-valkey`, a Valkey cache store for Undici's cache intercept
 `{u}` is a hash of origin + path and `{t}` a hash of a cache tag. Both are Cluster hash tags.
 
 - `entries:{u}` - Hash with one field per response variant: head as JSON, a newline, the body. A field expires at its `deleteAt`. The `names` field lists the `method:names` of the variants written to the key.
-- `tags:{t}` - Hash with one field per entry written with the tag, named by the entry id (`{u}:{field}`). A field lives at least as long as its entry.
+- `tags:{t}` - Hash with one field per entry written with the tag, named by the entry id (`{u}:{field}`). A field lives at least as long as its entry. The key has no expiration of its own, so the `volatile-*` eviction policies never evict it.
 
 The field of an entry is `method:names:hash`, built from the Vary header names and a hash of the request's values for them. A lookup computes the fields a request can match and reads them and `names` with one `HMGET`.
 
@@ -28,6 +28,8 @@ Rules that keep it race-safe:
 - An entry is one field, written by one command. There is no index that can point at a missing value.
 - Tag fields are only removed by expiration, and their expiration is only extended. A purge deletes every entry a tag lists, so it can delete an entry that was written again without the tag. It never leaves a tagged entry behind.
 - A write or delete invalidates the process's own tracking cache before it sends anything.
+- The tag fields of an entry are written before the entry: in the same script on a standalone server, in earlier script calls on a Cluster.
+- The tracking cache only keeps an entry when no more specific variant can exist (`mostSpecific` of `findEntry`), because it does not see the other variants of the URL.
 
 ## Development Commands
 
@@ -100,4 +102,4 @@ Enabled by default on a standalone server (`tracking: false` disables it). Inval
 `cacheTagsHeader` names the response header with the tags. `deleteTags()` reads the tag hashes and deletes the listed entries.
 
 ### Scripts
-Writes go through two scripts defined with `defineCommand` (`ucvSetEntry`, `ucvTagEntry`). iovalkey does not know the Valkey 9 hash commands, so it can only route them to a Cluster node through the keys of a script.
+Writes go through scripts defined with `defineCommand`. `ucvSetEntry` writes the entry and, on a standalone server, its tag fields. On a Cluster the tag keys are in other slots, so `ucvTagEntry` writes each of them first. iovalkey does not know the Valkey 9 hash commands, so it can only route them to a Cluster node through the keys of a script.
