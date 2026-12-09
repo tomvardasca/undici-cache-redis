@@ -108,6 +108,27 @@ test('invalidates tags spread over every shard', async (t) => {
   strictEqual(await read(store, '/untagged'), '/untagged')
 })
 
+test('close waits for the writes in progress', async (t) => {
+  const store = createStore()
+  const now = Date.now()
+  const stream = store.createWriteStream({ origin: ORIGIN, method: 'GET', path: '/closing', headers: {} }, {
+    statusCode: 200,
+    statusMessage: 'OK',
+    headers: { 'cache-tags': 'a,b' },
+    cachedAt: now,
+    staleAt: now + 60_000,
+    deleteAt: now + 60_000
+  })
+  stream.end(Buffer.from('body'))
+  // The stream has started the write, which sends the tags before the entry
+  await new Promise(resolve => setImmediate(resolve))
+  await store.close()
+
+  const other = createStore()
+  t.after(() => other.close())
+  strictEqual(await read(other, '/closing'), 'body')
+})
+
 test('uses an existing cluster client and does not close it', async (t) => {
   const client = new Cluster([CLUSTER_URL])
   t.after(() => client.quit())

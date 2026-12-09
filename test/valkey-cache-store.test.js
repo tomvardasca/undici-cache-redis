@@ -47,6 +47,14 @@ function response ({ ttl = 20_000, tags = [], vary = undefined, headers = {} } =
   }
 }
 
+/**
+ * @returns {Promise<number>} how often the server ran a command
+ */
+async function commandCalls (redis, command) {
+  const stats = await redis.info('commandstats')
+  return Number(stats.match(new RegExp(`cmdstat_${command}:calls=(\\d+)`))?.[1] ?? 0)
+}
+
 async function write (store, key, value, body = ['body']) {
   const writeStream = store.createWriteStream(key, value)
   for (const chunk of body) writeStream.write(chunk)
@@ -233,10 +241,7 @@ test('a lookup sends one command and a write one script call', async (t) => {
   const redis = new Redis()
   t.after(() => redis.quit())
   const store = createStore(t)
-  const calls = async (command) => {
-    const stats = await redis.info('commandstats')
-    return Number(stats.match(new RegExp(`cmdstat_${command}:calls=(\\d+)`))?.[1] ?? 0)
-  }
+  const calls = command => commandCalls(redis, command)
 
   const varied = request('/varied', { accept: 'text/html' })
   await write(store, request(), response())
@@ -255,6 +260,9 @@ test('a lookup sends one command and a write one script call', async (t) => {
   const scripts = await calls('evalsha')
   await write(store, request(), response({ tags: ['foo', 'bar'] }))
   strictEqual(await calls('evalsha'), scripts + 1)
+
+  // Closing twice is fine
+  await store.close()
 })
 
 test('prefixes every key, with keyPrefix or clientOpts.keyPrefix', async (t) => {
@@ -384,7 +392,7 @@ test('deleteTags deletes the entries of its key prefix that have all the tags of
   }
 
   await writeAll()
-  await store.deleteTags([['x', 'y']])
+  await store.deleteTags([['x', 'y', '']])
   deepStrictEqual(await cached(), ['/b', '/c', '/d'])
 
   await writeAll()
@@ -403,22 +411,22 @@ test('tracking cache remembers hits and misses until the URL changes', async (t)
   const redis = new Redis()
   t.after(() => redis.quit())
   const keyPrefix = `${crypto.randomUUID()}:`
-  const reader = createStore(t, { keyPrefix, tracking: true })
+  const reader = createStore(t, { keyPrefix, tracking: true, maxCount: 2 })
   const writer = createStore(t, { keyPrefix })
 
-  const lookups = async () => {
-    const stats = await redis.info('commandstats')
-    return Number(stats.match(/cmdstat_hmget:calls=(\d+)/)?.[1] ?? 0)
-  }
-  const readLocally = async () => {
+  const lookups = () => commandCalls(redis, 'hmget')
+  const readLocally = async (path) => {
     const before = await lookups()
-    const body = await read(reader, request())
+    const body = await read(reader, request(path))
     strictEqual(await lookups(), before, 'answered without a lookup')
     return body
   }
 
-  // Wait for tracking to be enabled
+  // Not remembered: tracking is not enabled yet
+  strictEqual(await read(reader, request()), undefined)
   await sleep(100)
+  // Only the reader tracks
+  strictEqual((await redis.call('CLIENT', 'LIST')).match(/ sub=1 /g).length, 1)
 
   strictEqual(await read(reader, request()), undefined)
   strictEqual(await readLocally(), undefined)
@@ -436,6 +444,24 @@ test('tracking cache remembers hits and misses until the URL changes', async (t)
   await sleep(100)
   strictEqual(await read(reader, request()), undefined)
   strictEqual(await readLocally(), undefined)
+
+  // A change of one URL leaves the others remembered
+  await write(writer, request('/a'), response(), ['a'])
+  await write(writer, request('/b'), response(), ['b'])
+  strictEqual(await read(reader, request('/a')), 'a')
+  strictEqual(await read(reader, request('/b')), 'b')
+  await write(writer, request('/a'), response(), ['a2'])
+  await sleep(100)
+  strictEqual(await readLocally('/b'), 'b')
+  strictEqual(await read(reader, request('/a')), 'a2')
+
+  // maxCount entries are remembered: a third one drops the one used first
+  strictEqual(await read(reader, request('/b')), 'b')
+  await write(writer, request('/c'), response(), ['c'])
+  strictEqual(await read(reader, request('/c')), 'c')
+  const before = await lookups()
+  strictEqual(await read(reader, request('/a')), 'a2')
+  strictEqual(await lookups(), before + 1)
 })
 
 test('a lookup does not remember what was invalidated while it was in flight', async (t) => {
@@ -485,11 +511,20 @@ test('tracking cache keeps working after connections are lost', async (t) => {
     )
     ok(line, `no ${killed} connection found`)
     await redis.call('CLIENT', 'KILL', 'ID', line.match(/id=(\d+)/)[1])
+    await sleep(10)
+
+    // Invalidations are lost until the connection is back, so nothing is
+    // answered from memory
+    strictEqual(await read(reader, request()), `before ${killed}`)
+    await write(writer, request(), response(), [`without ${killed}`])
+    strictEqual(await read(reader, request()), `without ${killed}`)
     await sleep(500)
 
-    // Tracking is enabled again, so a cached value is invalidated by a write
-    ok((await redis.call('CLIENT', 'LIST')).includes('flags=t'))
-    strictEqual(await read(reader, request()), `before ${killed}`)
+    // Tracking is enabled again: a value is remembered, and a write invalidates it
+    strictEqual(await read(reader, request()), `without ${killed}`)
+    const lookups = await commandCalls(redis, 'hmget')
+    strictEqual(await read(reader, request()), `without ${killed}`)
+    strictEqual(await commandCalls(redis, 'hmget'), lookups)
     await write(writer, request(), response(), [`after ${killed}`])
     await sleep(100)
     strictEqual(await read(reader, request()), `after ${killed}`)
