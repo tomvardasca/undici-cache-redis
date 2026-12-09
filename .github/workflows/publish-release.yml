@@ -31,15 +31,19 @@ jobs:
       - name: Change version number and sync
         run: |
           node scripts/sync-version.ts ${{ inputs.version }}
-      - name: GIT commit and push all changed files
-        run: |
-          git config --global user.name "mcollina"
-          git config --global user.email "hello@matteocollina.com"
-          git commit -n -a -m "Bumped v${{ inputs.version }}"
-          git push origin HEAD:${{ github.ref }}
+      # Needs a trusted publisher for this workflow in the npm settings of the
+      # package. Nothing is pushed if the publish fails.
       - run: npm publish --access public --tag ${{ inputs.prerelease == true && 'next' || 'latest' }}
-      - name: 'Create release notes'
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
+      - name: Commit the version
         run: |
-          npx @matteo.collina/release-notes -t v${{ inputs.version }} -r undici-cache-redis -o platformatic ${{ github.event.inputs.prerelease == 'true' && '-p' || '' }} -c ${{ github.ref }}
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -a -m "Bumped v${{ inputs.version }}"
+          git push origin HEAD:${{ github.ref }}
+      # The tags v1.0.0 and v1.0.1 belong to undici-cache-redis, so the tags of
+      # this package carry its name
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "undici-cache-valkey-v${{ inputs.version }}" --generate-notes --target "$(git rev-parse HEAD)" ${{ inputs.prerelease == true && '--prerelease' || '' }}
