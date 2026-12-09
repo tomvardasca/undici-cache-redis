@@ -53,6 +53,7 @@ test('does not return expired entries, and drops them', () => {
   cache.set('group', 'id', entry({ deleteAt: Date.now() }))
 
   assert.equal(cache.get('group', request()), undefined)
+  assert.equal(cache.get('group', request()), undefined)
   assert.equal(cache.count, 0)
   assert.equal(cache.size, 0)
 })
@@ -88,6 +89,7 @@ test('clear drops everything and changes every version', () => {
   const cache = new TrackingCache()
   cache.set('a', 'id', entry())
   cache.setMiss('b')
+  cache.deleteGroup('c')
   const versions = [cache.version('a'), cache.version('b'), cache.version('c')]
 
   cache.clear()
@@ -105,8 +107,12 @@ test('versions still change after the invalidations of many groups', () => {
   const invalidated = cache.version('first')
   assert.notEqual(invalidated, version)
 
-  // The per-group versions are reset to stay bounded
-  for (let i = 0; i < 10_000; i++) cache.deleteGroup(`group ${i}`)
+  // The per-group versions are reset to stay bounded, here by the
+  // invalidation of the group that was invalidated last
+  for (let i = 0; i < 9_999; i++) cache.deleteGroup(`group ${i}`)
+  const last = cache.version('group 9998')
+  cache.deleteGroup('group 9998')
+  assert.notEqual(cache.version('group 9998'), last)
   assert.ok(cache.version('first') >= invalidated)
   assert.notEqual(cache.version('never invalidated'), version)
 })

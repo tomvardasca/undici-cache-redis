@@ -2,11 +2,12 @@
 'use strict'
 
 const { test } = require('node:test')
-const { strictEqual, deepStrictEqual, ok, fail } = require('node:assert')
+const { strictEqual, deepStrictEqual, ok, fail, throws } = require('node:assert')
 const { once } = require('node:events')
 const { setTimeout: sleep } = require('node:timers/promises')
 const { Redis } = require('iovalkey')
 const ValkeyCacheStore = require('../lib/valkey-cache-store')
+const ValkeyCacheManager = require('../lib/valkey-cache-manager')
 const { defineScripts, writeEntry } = require('../lib/entries.js')
 const { getAllKeys, cleanValkey } = require('./helper.js')
 
@@ -63,7 +64,7 @@ async function read (store, key) {
 
 test('does not cache server error responses by default', (t) => {
   const store = createStore(t)
-  strictEqual(store.createWriteStream(request(), { ...response(), statusCode: 502 }), undefined)
+  strictEqual(store.createWriteStream(request(), { ...response(), statusCode: 500 }), undefined)
 })
 
 test('can opt into caching server error responses', async (t) => {
@@ -73,7 +74,13 @@ test('can opt into caching server error responses', async (t) => {
   strictEqual((await store.get(request())).statusCode, 502)
 })
 
-test('write stream fails when the write to valkey fails', async (t) => {
+test('rejects options of the wrong type', () => {
+  throws(() => new ValkeyCacheStore('valkey://localhost'), /expected opts to be an object/)
+  throws(() => new ValkeyCacheStore({ maxEntrySize: '5mb' }), /expected opts.maxEntrySize to be a number/)
+  throws(() => new ValkeyCacheStore({ errorCallback: 'log' }), /expected opts.errorCallback to be a function/)
+})
+
+test('when valkey fails a write stream fails, a lookup is a miss, and the error is reported', async (t) => {
   const reportedErrors = []
   const store = createStore(t, {
     clientOpts: { port: 1, retryStrategy: () => null, maxRetriesPerRequest: 0 },
@@ -87,6 +94,12 @@ test('write stream fails when the write to valkey fails', async (t) => {
 
   deepStrictEqual(reportedErrors, [streamError])
   strictEqual(writeStream.destroyed, true)
+
+  strictEqual(await store.get(request()), undefined)
+  await store.delete(request())
+  await store.deleteKeys([request()])
+  await store.deleteTags(['foo'])
+  strictEqual(reportedErrors.length, 5)
 })
 
 test('returns what was stored', async (t) => {
@@ -153,7 +166,7 @@ test('returns the most specific variant that matches the request headers', async
   await cleanValkey()
   const keyPrefix = 'variants:'
   const store = createStore(t, { keyPrefix })
-  const headers = { 'accept-encoding': 'gzip', 'accept-language': ['en', 'pt'], 'user-agent': 'test' }
+  const headers = { 'accept-encoding': 'gzip', te: ['trailers', 'gzip'], dnt: '1', 'user-agent': 'test' }
 
   await write(store, request(), response({ vary: { 'accept-encoding': 'gzip' } }), ['encoding'])
   strictEqual(await read(store, request('/', headers)), 'encoding')
@@ -162,12 +175,13 @@ test('returns the most specific variant that matches the request headers', async
   strictEqual(await read(store, request()), undefined)
 
   await write(store, request(), response(), ['no vary'])
-  await write(store, request(), response({ vary: { 'accept-language': ['en', 'pt'], 'accept-encoding': 'gzip' } }), ['both'])
+  // Two names are more specific than one, however long the names are
+  await write(store, request(), response({ vary: { te: ['trailers', 'gzip'], dnt: '1' } }), ['both'])
   // The request did not have the header
   await write(store, request(), response({ vary: { 'accept-encoding': null } }), ['no encoding'])
 
   strictEqual(await read(store, request('/', headers)), 'both')
-  strictEqual(await read(store, request('/', { ...headers, 'accept-language': 'en' })), 'encoding')
+  strictEqual(await read(store, request('/', { ...headers, te: 'trailers' })), 'encoding')
   strictEqual(await read(store, request('/', { 'accept-encoding': 'br' })), 'no vary')
   strictEqual(await read(store, request()), 'no encoding')
 
@@ -202,15 +216,45 @@ test('does not use SCAN or KEYS to look up, write or delete', async (t) => {
 
 test('uses a provided client and does not close it', async (t) => {
   await cleanValkey()
-  const redis = new Redis()
+  const redis = new Redis({ db: 1 })
   t.after(() => redis.quit())
   const store = createStore(t, { client: redis })
 
   await write(store, request(), response())
   strictEqual(await read(store, request()), 'body')
+  strictEqual(await redis.dbsize(), 1)
 
   await store.close()
   strictEqual(redis.status, 'ready')
+})
+
+test('a lookup sends one command and a write one script call', async (t) => {
+  await cleanValkey()
+  const redis = new Redis()
+  t.after(() => redis.quit())
+  const store = createStore(t)
+  const calls = async (command) => {
+    const stats = await redis.info('commandstats')
+    return Number(stats.match(new RegExp(`cmdstat_${command}:calls=(\\d+)`))?.[1] ?? 0)
+  }
+
+  const varied = request('/varied', { accept: 'text/html' })
+  await write(store, request(), response())
+  await write(store, varied, response({ vary: { accept: 'text/html' } }))
+
+  const lookups = await calls('hmget')
+  await read(store, request())
+  await read(store, request('/missing'))
+  strictEqual(await calls('hmget'), lookups + 2)
+  // The store has to learn the Vary header names of a URL once
+  await read(store, request('/varied', { accept: 'text/plain' }))
+  strictEqual(await calls('hmget'), lookups + 4)
+  await read(store, varied)
+  strictEqual(await calls('hmget'), lookups + 5)
+
+  const scripts = await calls('evalsha')
+  await write(store, request(), response({ tags: ['foo', 'bar'] }))
+  strictEqual(await calls('evalsha'), scripts + 1)
 })
 
 test('prefixes every key, with keyPrefix or clientOpts.keyPrefix', async (t) => {
@@ -394,6 +438,31 @@ test('tracking cache remembers hits and misses until the URL changes', async (t)
   strictEqual(await readLocally(), undefined)
 })
 
+test('a lookup does not remember what was invalidated while it was in flight', async (t) => {
+  await cleanValkey()
+  const redis = new Redis()
+  t.after(() => redis.quit())
+  const keyPrefix = `${crypto.randomUUID()}:`
+  const reader = createStore(t, { keyPrefix, client: redis, tracking: true })
+  const writer = createStore(t, { keyPrefix })
+
+  await write(writer, request(), response(), ['old'])
+  await sleep(100)
+
+  // The reply of the lookup is held back until the invalidation has arrived
+  const hmgetBuffer = redis.hmgetBuffer.bind(redis)
+  redis.hmgetBuffer = async (...args) => {
+    const reply = await hmgetBuffer(...args)
+    await write(writer, request(), response(), ['new'])
+    await sleep(100)
+    return reply
+  }
+  strictEqual(await read(reader, request()), 'old')
+  redis.hmgetBuffer = hmgetBuffer
+
+  strictEqual(await read(reader, request()), 'new')
+})
+
 test('tracking cache keeps working after connections are lost', async (t) => {
   await cleanValkey()
   const redis = new Redis()
@@ -425,4 +494,47 @@ test('tracking cache keeps working after connections are lost', async (t) => {
     await sleep(100)
     strictEqual(await read(reader, request()), `after ${killed}`)
   }
+})
+
+test('the manager pages through the keys, deletes single entries, and skips what a tag lists but is gone', async (t) => {
+  await cleanValkey()
+  const redis = new Redis()
+  t.after(() => redis.quit())
+  const keyPrefix = 'manager:'
+  const store = createStore(t, { keyPrefix })
+  const manager = new ValkeyCacheManager()
+  t.after(() => manager.close())
+
+  const variant = (path, encoding, tags) =>
+    write(store, request(path, { 'accept-encoding': encoding }), response({ tags, vary: { 'accept-encoding': encoding } }), [encoding])
+  await Promise.all([
+    variant('/tagged', 'gzip', ['foo', 'bar']),
+    variant('/tagged', 'br', ['foo', 'bar']),
+    write(store, request('/evicted'), response({ tags: ['foo', 'bar'] })),
+    write(store, request('/untagged-later'), response({ tags: ['foo', 'bar'] })),
+    variant('/untagged', 'gzip'),
+    variant('/untagged', 'br'),
+    // More keys than one SCAN returns
+    ...Array.from({ length: 1500 }, (_, i) => write(store, request(`/filler/${i}`), response()))
+  ])
+
+  const entries = []
+  await manager.streamEntries(entry => entries.push(entry), keyPrefix)
+  strictEqual(entries.length, 1506)
+  const find = (path) => entries.filter(entry => entry.path === path)
+
+  // The tags still list an entry that was evicted, and one written again without one of them
+  await redis.del(`${keyPrefix}entries:{${find('/evicted')[0].id.slice(0, 32)}}`)
+  await write(store, request('/untagged-later'), response({ tags: ['foo'] }))
+  const [tagged, sibling] = find('/tagged')
+  deepStrictEqual((await manager.getDependentEntries(tagged.id, keyPrefix)).map(entry => entry.id), [sibling.id])
+  deepStrictEqual(await manager.getDependentEntries(find('/evicted')[0].id, keyPrefix), [])
+
+  const [deleted, kept] = find('/untagged')
+  await manager.deleteIds([deleted.id], keyPrefix)
+  strictEqual(await manager.getResponseById(deleted.id, keyPrefix), null)
+  ok(await manager.getResponseById(kept.id, keyPrefix))
+
+  // Closing twice is fine
+  await manager.close()
 })
