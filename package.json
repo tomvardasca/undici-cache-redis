@@ -37,7 +37,7 @@
     "cache",
     "valkey"
   ],
-  "author": "Platformatic Inc. <info@platformatic.dev> (https://platformatichq.com)",
+  "author": "Tomé Vardasca (https://github.com/tomvardasca)",
   "license": "Apache-2.0",
   "bugs": {
     "url": "https://github.com/tomvardasca/undici-cache-redis/issues"
