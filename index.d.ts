@@ -1,13 +1,12 @@
-import { EventEmitter, Writable } from "node:stream";
+import { EventEmitter } from "node:events";
+import { Writable } from "node:stream";
 import { Cluster, ClusterNode, ClusterOptions, Redis, RedisOptions } from "iovalkey";
 import { GetResult, CacheKey, CachedResponse } from "./lib/internal-types";
 
 export interface ValkeyCacheStoreOpts {
-  clientConfigTracking?: boolean
-
   /**
    * Use an existing client instead of creating one. It is not closed by
-   * `close()`. Pass a `Cluster` instance to use Valkey/Redis Cluster.
+   * `close()`. Pass a `Cluster` instance to use Valkey Cluster.
    */
   client?: Redis | Cluster
 
@@ -17,8 +16,8 @@ export interface ValkeyCacheStoreOpts {
   mode?: "standalone" | "cluster" | "auto"
 
   /**
-   * Single Valkey/Redis Cluster endpoint. This can be an AWS ElastiCache
-   * configuration endpoint host or a redis:// / rediss:// URL.
+   * Single Valkey Cluster endpoint. This can be an AWS ElastiCache
+   * configuration endpoint host or a valkey:// / valkeys:// URL.
    */
   clusterUrl?: string
 
@@ -46,8 +45,8 @@ export interface ValkeyCacheStoreOpts {
   maxCount?: number
   
   /**
-   * Redis client-side caching. Not available in cluster mode.
-   * @see https://redis.io/docs/latest/develop/reference/client-side-caching/
+   * Client-side caching. Not available in cluster mode.
+   * @see https://valkey.io/topics/client-side-caching/
    * @default true
    */
   tracking?: boolean
@@ -94,16 +93,23 @@ export interface CacheEntry {
 declare class ValkeyCacheManager {
   constructor(opts?: ValkeyCacheManagerOpts);
 
+  /**
+   * `keyPrefix` is a glob pattern: pass `*` to stream the entries of every
+   * prefix. This scans the whole keyspace.
+   */
   streamEntries(
     callback: (entry: CacheEntry) => Promise<unknown> | unknown,
-    keyPrefix: string,
+    keyPrefix?: string,
   ): Promise<void>
 
-  getResponseById(id: string, keyPrefix: string): Promise<string | null>
+  getResponseById(id: string, keyPrefix?: string): Promise<string | null>
 
-  getDependentEntries(id: string, keyPrefix: string): Promise<CacheEntry[]>
+  /**
+   * The other entries of the key prefix that have all the cache tags of the entry.
+   */
+  getDependentEntries(id: string, keyPrefix?: string): Promise<CacheEntry[]>
 
-  deleteIds (ids: string[], keyPrefix: string): Promise<void>
+  deleteIds (ids: string[], keyPrefix?: string): Promise<void>
 
   close(): Promise<void>
 }

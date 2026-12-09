@@ -9,7 +9,7 @@ const { Client, interceptors } = require('undici')
 const { ValkeyCacheStore, ValkeyCacheManager } = require('../index.js')
 const { cleanValkey } = require('./helper.js')
 
-test('should stream cache entries', async (t) => {
+test('lists the other entries of the key prefix that have all the tags of an entry', async (t) => {
   await cleanValkey()
 
   let requestsToOrigin = 0
@@ -113,30 +113,14 @@ test('should stream cache entries', async (t) => {
   const entry = allEntries.find(entry => entry.path === '/foo')
   assert.strictEqual(entry.headers['cache-tags'], 'tag1,tag2')
 
+  // Only the entries of the same key prefix, with at least the same tags
   const dependentEntries = await manager.getDependentEntries(entry.id, entry.keyPrefix)
-  assert.strictEqual(dependentEntries.length, 3)
+  assert.deepStrictEqual(dependentEntries, [allEntries.find(entry => entry.path === '/bar')])
+  assert.deepStrictEqual(dependentEntries[0].cacheTags, ['tag1', 'tag2', 'tag4'])
 
-  {
-    const entry = dependentEntries.find(entry => entry.path === '/bar')
-    const expectedEntry = allEntries.find(entry => entry.path === '/bar')
-    assert.ok(entry)
-    assert.deepStrictEqual(entry, expectedEntry)
-    assert.deepStrictEqual(entry.cacheTags, ['tag1', 'tag2', 'tag4'])
-  }
-
-  {
-    const entry = dependentEntries.find(entry => entry.path === '/baz')
-    const expectedEntry = allEntries.find(entry => entry.path === '/baz')
-    assert.ok(entry)
-    assert.deepStrictEqual(entry, expectedEntry)
-    assert.deepStrictEqual(entry.cacheTags, ['tag1', 'tag2'])
-  }
-
-  {
-    const entry = dependentEntries.find(entry => entry.path === '/boa')
-    const expectedEntry = allEntries.find(entry => entry.path === '/boa')
-    assert.ok(entry)
-    assert.deepStrictEqual(entry, expectedEntry)
-    assert.deepStrictEqual(entry.cacheTags, ['tag1', 'tag2', 'tag6'])
-  }
+  const otherPrefixEntry = allEntries.find(entry => entry.path === '/baz')
+  assert.deepStrictEqual(
+    await manager.getDependentEntries(otherPrefixEntry.id, otherPrefixEntry.keyPrefix),
+    [allEntries.find(entry => entry.path === '/boa')]
+  )
 })

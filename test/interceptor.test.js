@@ -6,7 +6,7 @@ const { setTimeout: sleep } = require('node:timers/promises')
 const { createServer } = require('node:http')
 const { once } = require('node:events')
 const { Client, interceptors } = require('undici')
-const ValkeyCacheStore = require('../index.js')
+const { ValkeyCacheStore, ValkeyCacheManager } = require('../index.js')
 const { cleanValkey, getAllKeys, gzip, ungzip } = require('./helper.js')
 
 test('caches request successfully', async (t) => {
@@ -729,14 +729,12 @@ test('should handle big number of concurrent requests', async (t) => {
   await Promise.all(promises)
   await sleep(1000)
 
-  const keys = await getAllKeys()
+  // The 40 responses were stored as 2 entries, one per variant
+  const manager = new ValkeyCacheManager()
+  t.after(() => manager.close())
 
-  const idKeys = keys.filter((key) => key.startsWith('ids:'))
-  assert.strictEqual(idKeys.length, 2)
-
-  const metadataKeys = keys.filter((key) => key.startsWith('metadata:'))
-  assert.strictEqual(metadataKeys.length, 2)
-
-  const valuesKeys = keys.filter((key) => key.startsWith('values:'))
-  assert.strictEqual(valuesKeys.length, 2)
+  const entries = []
+  await manager.streamEntries(entry => entries.push(entry))
+  assert.strictEqual(entries.length, 2)
+  assert.deepStrictEqual(await getAllKeys(), [`entries:{${entries[0].id.slice(0, 32)}}`])
 })
