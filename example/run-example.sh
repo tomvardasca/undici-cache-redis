@@ -21,9 +21,8 @@ if ! command -v node &> /dev/null; then
     exit 1
 fi
 
-# Check Node version
-NODE_VERSION=$(node -v | cut -d'v' -f2 | cut -d'.' -f1)
-if [ "$NODE_VERSION" -lt 22 ]; then
+# Check that this Node.js runs TypeScript files
+if ! node -e "process.exit(process.features.typescript ? 0 : 1)"; then
     echo -e "${RED}Error: Node.js version must be >= 22.18.0${NC}"
     exit 1
 fi
