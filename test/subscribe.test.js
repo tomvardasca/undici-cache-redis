@@ -6,7 +6,7 @@ const { setTimeout: sleep } = require('node:timers/promises')
 const { createServer } = require('node:http')
 const { once } = require('node:events')
 const { Client, interceptors } = require('undici')
-const { RedisCacheStore, RedisCacheManager } = require('../index.js')
+const { ValkeyCacheStore, ValkeyCacheManager } = require('../index.js')
 const { cleanValkey } = require('./helper.js')
 
 test('should notify when a new key is added', async (t) => {
@@ -23,14 +23,14 @@ test('should notify when a new key is added', async (t) => {
 
   await once(server, 'listening')
 
-  const manager = new RedisCacheManager()
+  const manager = new ValkeyCacheManager()
   await manager.subscribe()
 
   const entries = []
   manager.on('add-entry', entry => entries.push(entry))
 
   const keyPrefix = 'foo:bar:'
-  const store = new RedisCacheStore({
+  const store = new ValkeyCacheStore({
     clientOpts: { keyPrefix },
     cacheTagsHeader: 'x-cache-tags'
   })
@@ -105,7 +105,7 @@ test('should notify when invalidates response by cache tag', async (t) => {
 
   await once(server, 'listening')
 
-  const manager = new RedisCacheManager()
+  const manager = new ValkeyCacheManager()
 
   const addedEntries = []
   manager.on('add-entry', entry => addedEntries.push(entry))
@@ -116,7 +116,7 @@ test('should notify when invalidates response by cache tag', async (t) => {
   await manager.subscribe()
 
   const keyPrefix = 'foo:bar:'
-  const store = new RedisCacheStore({
+  const store = new ValkeyCacheStore({
     cacheTagsHeader: 'cache-tag',
     clientOpts: { keyPrefix }
   })
@@ -179,7 +179,7 @@ test('should notify when invalidates response by cache key', async (t) => {
 
   await once(server, 'listening')
 
-  const manager = new RedisCacheManager()
+  const manager = new ValkeyCacheManager()
   await manager.subscribe()
 
   const addedEntries = []
@@ -193,7 +193,7 @@ test('should notify when invalidates response by cache key', async (t) => {
   })
 
   const keyPrefix = 'foo:bar:'
-  const store = new RedisCacheStore({
+  const store = new ValkeyCacheStore({
     cacheTagsHeader: 'cache-tag',
     clientOpts: { keyPrefix }
   })
@@ -256,7 +256,7 @@ test('should notify when cache entry expires', async (t) => {
 
   await once(server, 'listening')
 
-  const manager = new RedisCacheManager()
+  const manager = new ValkeyCacheManager()
   await manager.subscribe()
 
   const addedEntries = []
@@ -270,7 +270,7 @@ test('should notify when cache entry expires', async (t) => {
   })
 
   const keyPrefix = 'foo:bar:'
-  const store = new RedisCacheStore({
+  const store = new ValkeyCacheStore({
     cacheTagsHeader: 'cache-tag',
     clientOpts: { keyPrefix }
   })

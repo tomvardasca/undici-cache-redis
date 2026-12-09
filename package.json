@@ -1,7 +1,7 @@
 {
-  "name": "@tomvardasca/undici-cache-redis",
-  "version": "2.0.0",
-  "description": "An Undici cache store with a Redis backend.",
+  "name": "undici-cache-valkey",
+  "version": "1.0.0",
+  "description": "An Undici cache store with a Valkey backend.",
   "main": "index.js",
   "directories": {
     "lib": "lib"
@@ -23,20 +23,20 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/platformatic/undici-cache-redis.git"
+    "url": "git+https://github.com/tomvardasca/undici-cache-redis.git"
   },
   "keywords": [
     "undici",
     "cache",
-    "redis"
+    "valkey"
   ],
   "author": "Platformatic Inc. <info@platformatic.dev> (https://platformatichq.com)",
   "license": "Apache-2.0",
   "types": "./index.d.ts",
   "bugs": {
-    "url": "https://github.com/platformatic/undici-cache-redis/issues"
+    "url": "https://github.com/tomvardasca/undici-cache-redis/issues"
   },
-  "homepage": "https://github.com/platformatic/undici-cache-redis#readme",
+  "homepage": "https://github.com/tomvardasca/undici-cache-redis#readme",
   "dependencies": {
     "iovalkey": "^0.3.3",
     "lru_map": "^0.4.1"

@@ -2,8 +2,8 @@
 
 const benchProxyNoCache = require('./bench-proxy-no-cache')
 const benchProxyMemoryCache = require('./bench-proxy-memory-cache')
-const benchProxyRedisOnlyCache = require('./bench-proxy-redis-cache-only')
-const benchProxyRedisTrackingCache = require('./bench-proxy-redis-cache-tracking')
+const benchProxyRedisOnlyCache = require('./bench-proxy-valkey-cache-only')
+const benchProxyRedisTrackingCache = require('./bench-proxy-valkey-cache-tracking')
 
 function formatValue (value, decimals = 2) {
   return value ? value.toFixed(decimals) : 'N/A'

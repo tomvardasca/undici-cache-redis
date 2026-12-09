@@ -6,7 +6,7 @@ const { setTimeout: sleep } = require('node:timers/promises')
 const { createServer } = require('node:http')
 const { once } = require('node:events')
 const { Client, interceptors } = require('undici')
-const { RedisCacheStore, RedisCacheManager } = require('../index.js')
+const { ValkeyCacheStore, ValkeyCacheManager } = require('../index.js')
 const { cleanValkey } = require('./helper.js')
 
 test('should stream cache entries', async (t) => {
@@ -29,7 +29,7 @@ test('should stream cache entries', async (t) => {
   {
     // Make a request from the first client
     const keyPrefix = 'foo:bar:1:'
-    const store = new RedisCacheStore({
+    const store = new ValkeyCacheStore({
       clientOpts: { keyPrefix },
       cacheTagsHeader: 'x-cache-tags'
     })
@@ -49,7 +49,7 @@ test('should stream cache entries', async (t) => {
   {
     // Make a request from the second client
     const keyPrefix = 'foo:bar:2:'
-    const store = new RedisCacheStore({ clientOpts: { keyPrefix } })
+    const store = new ValkeyCacheStore({ clientOpts: { keyPrefix } })
     const client = new Client(origin).compose(interceptors.cache({ store }))
 
     t.after(async () => {
@@ -69,7 +69,7 @@ test('should stream cache entries', async (t) => {
   await sleep(1000)
 
   // Getting all request from the manager
-  const manager = new RedisCacheManager()
+  const manager = new ValkeyCacheManager()
   t.after(() => manager.close())
 
   const foundEntries = []

@@ -6,7 +6,7 @@ const { setTimeout: sleep } = require('node:timers/promises')
 const { createServer } = require('node:http')
 const { once } = require('node:events')
 const { Client, interceptors } = require('undici')
-const { RedisCacheStore, RedisCacheManager } = require('../index.js')
+const { ValkeyCacheStore, ValkeyCacheManager } = require('../index.js')
 const { cleanValkey } = require('./helper.js')
 
 test('should stream cache entries', async (t) => {
@@ -27,7 +27,7 @@ test('should stream cache entries', async (t) => {
   const origin = `http://localhost:${server.address().port}`
 
   const keyPrefix1 = 'foo:bar:1:'
-  const store1 = new RedisCacheStore({
+  const store1 = new ValkeyCacheStore({
     clientOpts: { keyPrefix: keyPrefix1 },
     cacheTagsHeader: 'cache-tags'
   })
@@ -63,7 +63,7 @@ test('should stream cache entries', async (t) => {
   }
 
   const keyPrefix2 = 'foo:bar:2:'
-  const store2 = new RedisCacheStore({
+  const store2 = new ValkeyCacheStore({
     clientOpts: { keyPrefix: keyPrefix2 },
     cacheTagsHeader: 'cache-tags'
   })
@@ -104,7 +104,7 @@ test('should stream cache entries', async (t) => {
   await sleep(1000)
 
   // Getting all request from the manager
-  const manager = new RedisCacheManager({ configureKeyspaceEventNotification: true })
+  const manager = new ValkeyCacheManager({ configureKeyspaceEventNotification: true })
   await manager.subscribe()
   t.after(() => manager.close())
 

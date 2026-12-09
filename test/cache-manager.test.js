@@ -7,13 +7,13 @@ const { randomUUID } = require('node:crypto')
 const { setTimeout: sleep } = require('node:timers/promises')
 const { createServer } = require('node:http')
 const { Client, interceptors } = require('undici')
-const { RedisCacheManager, RedisCacheStore } = require('../index.js')
+const { ValkeyCacheManager, ValkeyCacheStore } = require('../index.js')
 const { cleanValkey } = require('./helper.js')
 
 test('cache manager works when notify-keyspace-events is configured on the server', async (t) => {
   await cleanValkey()
 
-  const manager = new RedisCacheManager({
+  const manager = new ValkeyCacheManager({
     clientConfigKeyspaceEventNotify: false,
     clientOpts: { url: 'http://localhost:6389' }
   })
@@ -27,7 +27,7 @@ test('cache manager works when notify-keyspace-events is configured on the serve
 test('cache manager fails when notify-keyspace-events is NOT configured on the server', async (t) => {
   await cleanValkey()
 
-  const manager = new RedisCacheManager({
+  const manager = new ValkeyCacheManager({
     clientConfigKeyspaceEventNotify: true,
     clientOpts: { host: 'localhost', port: 6399 }
   })
@@ -43,9 +43,9 @@ test('invalidates response from cache manager', async (t) => {
 
   const keyPrefix = `${randomUUID()}:`
 
-  // In the ICC we use RedisCacheManager without any keyPrefix to have a single
+  // In the ICC we use ValkeyCacheManager without any keyPrefix to have a single
   // instance for all applications
-  const manager = new RedisCacheManager()
+  const manager = new ValkeyCacheManager()
   await manager.subscribe()
   t.after(() => manager.close())
 
@@ -59,7 +59,7 @@ test('invalidates response from cache manager', async (t) => {
 
   await once(server, 'listening')
 
-  const store = new RedisCacheStore({
+  const store = new ValkeyCacheStore({
     clientOpts: { keyPrefix }
   })
 

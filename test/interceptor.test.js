@@ -6,7 +6,7 @@ const { setTimeout: sleep } = require('node:timers/promises')
 const { createServer } = require('node:http')
 const { once } = require('node:events')
 const { Client, interceptors } = require('undici')
-const RedisCacheStore = require('../index.js')
+const ValkeyCacheStore = require('../index.js')
 const { cleanValkey, getAllKeys, gzip, ungzip } = require('./helper.js')
 
 test('caches request successfully', async (t) => {
@@ -20,7 +20,7 @@ test('caches request successfully', async (t) => {
 
   await once(server, 'listening')
 
-  const store = new RedisCacheStore()
+  const store = new ValkeyCacheStore()
   const origin = `http://localhost:${server.address().port}`
   const client = new Client(origin).compose(interceptors.cache({ store }))
 
@@ -99,7 +99,7 @@ test('caches binary request successfully', async (t) => {
 
   await once(server, 'listening')
 
-  const store = new RedisCacheStore()
+  const store = new ValkeyCacheStore()
   const origin = `http://localhost:${server.address().port}`
   const client = new Client(origin).compose(interceptors.cache({ store }))
 
@@ -162,7 +162,7 @@ test('invalidates response by cache tag', async (t) => {
 
   await once(server, 'listening')
 
-  const store = new RedisCacheStore({
+  const store = new ValkeyCacheStore({
     cacheTagsHeader: 'cache-tag'
   })
 
@@ -231,7 +231,7 @@ test('invalidates response by cache key', async (t) => {
 
   await once(server, 'listening')
 
-  const store = new RedisCacheStore({
+  const store = new ValkeyCacheStore({
     cacheTagsHeader: 'cache-tag'
   })
 
@@ -302,7 +302,7 @@ test('invalidates other origin responses with the same cache tag / 2', async (t)
 
   await once(server, 'listening')
 
-  const store = new RedisCacheStore({
+  const store = new ValkeyCacheStore({
     cacheTagsHeader: 'cache-tag'
   })
 
@@ -408,7 +408,7 @@ test('invalidates GET cache by making POST to the same url', async (t) => {
 
   await once(server, 'listening')
 
-  const store = new RedisCacheStore({
+  const store = new ValkeyCacheStore({
     cacheTagsHeader: 'cache-tag'
   })
 
@@ -490,7 +490,7 @@ test('should not invalidate GET cache by making POST to the _different_ url', as
 
   await once(server, 'listening')
 
-  const store = new RedisCacheStore({
+  const store = new ValkeyCacheStore({
     cacheTagsHeader: 'cache-tag'
   })
 
@@ -579,7 +579,7 @@ test('should prioritize cached responses with different vary headers', async (t)
 
   await once(server, 'listening')
 
-  const store = new RedisCacheStore({
+  const store = new ValkeyCacheStore({
     cacheTagsHeader: 'cache-tag'
   })
 
@@ -697,7 +697,7 @@ test('should handle big number of concurrent requests', async (t) => {
 
   await once(server, 'listening')
 
-  const store = new RedisCacheStore()
+  const store = new ValkeyCacheStore()
 
   const origin = `http://localhost:${server.address().port}`
   const client = new Client(origin).compose(interceptors.cache({ store }))

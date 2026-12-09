@@ -4,7 +4,7 @@
 const { test, beforeEach } = require('node:test')
 const { once } = require('node:events')
 const { setTimeout: sleep } = require('node:timers/promises')
-const RedisCacheStore = require('../lib/redis-cache-store')
+const ValkeyCacheStore = require('../lib/valkey-cache-store')
 const { createServer } = require('node:http')
 const { Client, interceptors } = require('undici')
 const { Redis } = require('iovalkey')
@@ -30,7 +30,7 @@ function createDeferred () {
 
 for (const maxAgeHeader of ['s-maxage', 'max-age']) {
   test(`stale-while-revalidate w/ ${maxAgeHeader}`, async (t) => {
-    const store = new RedisCacheStore()
+    const store = new ValkeyCacheStore()
     let requestsToOrigin = 0
     let revalidationRequests = 0
     const revalidationDeferred = createDeferred()
@@ -136,7 +136,7 @@ for (const maxAgeHeader of ['s-maxage', 'max-age']) {
 }
 
 test('stale-if-error from response works as expected', async (t) => {
-  const store = new RedisCacheStore()
+  const store = new ValkeyCacheStore()
 
   let requestsToOrigin = 0
   const server = createServer((_, res) => {

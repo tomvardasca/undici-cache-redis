@@ -1,18 +1,18 @@
 import { expectAssignable } from "tsd";
 import { RedisOptions } from "iovalkey";
-import { RedisCacheStoreOpts } from "..";
+import { ValkeyCacheStoreOpts } from "..";
 
 const clientOpts: RedisOptions = {}
 
-expectAssignable<RedisCacheStoreOpts>({})
+expectAssignable<ValkeyCacheStoreOpts>({})
 
-expectAssignable<RedisCacheStoreOpts>({
+expectAssignable<ValkeyCacheStoreOpts>({
     clientOpts: {},
     maxSize: 0,
     tracking: true
 })
 
-expectAssignable<RedisCacheStoreOpts>({
+expectAssignable<ValkeyCacheStoreOpts>({
     clientOpts: clientOpts,
     cacheErrorResponses: false,
     maxSize: 0,

@@ -7,7 +7,7 @@ const { test, before, beforeEach, after } = require('node:test')
 const { strictEqual, deepStrictEqual, ok } = require('node:assert')
 const { once } = require('node:events')
 const { Cluster } = require('iovalkey')
-const { RedisCacheStore } = require('../../index.js')
+const { ValkeyCacheStore } = require('../../index.js')
 
 const CLUSTER_URL = process.env.CLUSTER_URL ?? 'redis://127.0.0.1:7000'
 const ORIGIN = 'http://cluster.local'
@@ -26,7 +26,7 @@ beforeEach(async () => {
 after(() => cluster.quit())
 
 function createStore (opts) {
-  return new RedisCacheStore({
+  return new ValkeyCacheStore({
     clusterUrl: CLUSTER_URL,
     keyPrefix: 'cluster-test:',
     cacheTagsHeader: 'cache-tags',
@@ -112,7 +112,7 @@ test('uses an existing cluster client and does not close it', async (t) => {
   const client = new Cluster([CLUSTER_URL])
   t.after(() => client.quit())
 
-  const store = new RedisCacheStore({ client, cacheTagsHeader: 'cache-tags' })
+  const store = new ValkeyCacheStore({ client, cacheTagsHeader: 'cache-tags' })
   await write(store, '/existing', { tags: ['tag'] })
   strictEqual(await read(store, '/existing'), '/existing')
 

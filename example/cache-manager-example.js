@@ -1,22 +1,22 @@
 'use strict'
 
 const { Agent, interceptors, setGlobalDispatcher } = require('undici')
-const { RedisCacheStore, RedisCacheManager } = require('../index.js')
+const { ValkeyCacheStore, ValkeyCacheManager } = require('../index.js')
 
 const API_BASE_URL = 'http://localhost:3000'
 
-// Demonstrate advanced cache management with RedisCacheManager
+// Demonstrate advanced cache management with ValkeyCacheManager
 async function demonstrateCacheManagement () {
   console.info('🚀 Redis Cache Management Demo\n')
 
   // Create cache store and manager
-  const cacheStore = new RedisCacheStore({
+  const cacheStore = new ValkeyCacheStore({
     clientOpts: { host: 'localhost', port: 6379 },
     cacheTagsHeader: 'Cache-Tags',
     tracking: true
   })
 
-  const cacheManager = new RedisCacheManager({
+  const cacheManager = new ValkeyCacheManager({
     clientOpts: { host: 'localhost', port: 6379 }
   })
 
@@ -93,7 +93,7 @@ async function demonstrateCacheManagement () {
     await cacheManager.streamEntries(() => beforeCount++, '')
     console.info(`📊 Total entries: ${beforeCount}`)
 
-    // Method 1: Use RedisCacheStore to invalidate by tags
+    // Method 1: Use ValkeyCacheStore to invalidate by tags
     console.info('\n🧹 Invalidating all "products" tagged entries...')
     await cacheStore.deleteTags(['products'])
 

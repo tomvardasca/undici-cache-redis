@@ -2,7 +2,7 @@
 
 const fastify = require('fastify')
 const { Agent, interceptors } = require('undici')
-const { RedisCacheStore } = require('../index.js')
+const { ValkeyCacheStore } = require('../index.js')
 
 const BACKEND_URL = process.env.BACKEND_URL || 'http://localhost:3000'
 const PORT = process.env.PROXY_PORT || 3001
@@ -15,7 +15,7 @@ let agent
 const createAgent = () => {
   switch (CACHE_TYPE) {
     case 'redis-tracking': {
-      const redisCacheStore = new RedisCacheStore({
+      const redisCacheStore = new ValkeyCacheStore({
         clientOpts: {
           host: 'localhost',
           port: 6379
@@ -31,7 +31,7 @@ const createAgent = () => {
       }))
     }
     case 'redis-only': {
-      const redisCacheStore = new RedisCacheStore({
+      const redisCacheStore = new ValkeyCacheStore({
         clientOpts: {
           host: 'localhost',
           port: 6379

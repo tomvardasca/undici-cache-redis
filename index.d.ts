@@ -2,7 +2,7 @@ import { EventEmitter, Writable } from "node:stream";
 import { Cluster, ClusterNode, ClusterOptions, Redis, RedisOptions } from "iovalkey";
 import { GetResult, CacheKey, CachedResponse } from "./lib/internal-types";
 
-export interface RedisCacheStoreOpts {
+export interface ValkeyCacheStoreOpts {
   clientConfigTracking?: boolean
 
   /**
@@ -57,14 +57,14 @@ export interface RedisCacheStoreOpts {
   errorCallback?: (err: Error) => void
 }
 
-export interface RedisCacheManagerOpts {
+export interface ValkeyCacheManagerOpts {
   clientConfigKeyspaceEventNotify?: boolean
 
   clientOpts?: RedisOptions
 }
 
-declare class RedisCacheStore extends EventEmitter {
-  constructor(opts?: RedisCacheStoreOpts);
+declare class ValkeyCacheStore extends EventEmitter {
+  constructor(opts?: ValkeyCacheStoreOpts);
 
   get(key: CacheKey): Promise<GetResult | undefined>
 
@@ -93,8 +93,8 @@ export interface CacheEntry {
   deleteAt: number;
 }
 
-declare class RedisCacheManager extends EventEmitter{
-  constructor(opts?: RedisCacheManagerOpts);
+declare class ValkeyCacheManager extends EventEmitter{
+  constructor(opts?: ValkeyCacheManagerOpts);
 
   streamEntries(
     callback: (entry: CacheEntry) => Promise<unknown> | unknown,
@@ -113,6 +113,6 @@ declare class RedisCacheManager extends EventEmitter{
 }
 
 export {
-  RedisCacheStore,
-  RedisCacheManager
+  ValkeyCacheStore,
+  ValkeyCacheManager
 }

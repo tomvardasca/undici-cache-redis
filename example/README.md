@@ -1,6 +1,6 @@
 # Undici Redis Cache Example
 
-This example demonstrates a production-ready implementation of `undici-cache-redis`, showcasing HTTP response caching with Redis/Valkey backend.
+This example demonstrates a production-ready implementation of `undici-cache-valkey`, showcasing HTTP response caching with Redis/Valkey backend.
 
 ## Features Demonstrated
 
@@ -75,7 +75,7 @@ Shows advanced caching patterns:
 - Analytics and monitoring
 
 ### Cache Manager Example (`cache-manager-example.js`)
-Focuses on advanced cache management with `RedisCacheManager`:
+Focuses on advanced cache management with `ValkeyCacheManager`:
 - Real-time cache event monitoring
 - Cache analysis and reporting
 - Selective cache invalidation by tags
@@ -127,7 +127,7 @@ The example server provides these endpoints:
 The example demonstrates key configuration options:
 
 ```javascript
-const cacheStore = new RedisCacheStore({
+const cacheStore = new ValkeyCacheStore({
   redis: 'redis://localhost:6379',
   ttl: 3600 * 1000,           // Default TTL: 1 hour
   tbd: 300 * 1000,            // Time before deletion: 5 minutes

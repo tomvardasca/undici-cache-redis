@@ -4,12 +4,12 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-This is `undici-cache-redis`, a Redis-backed cache store for Undici's cache interceptor. It provides a cache implementation that integrates with Undici's HTTP client to cache responses in Redis/Valkey, offering both in-memory tracking and persistent storage.
+This is `undici-cache-valkey`, a Redis-backed cache store for Undici's cache interceptor. It provides a cache implementation that integrates with Undici's HTTP client to cache responses in Redis/Valkey, offering both in-memory tracking and persistent storage.
 
 ### Core Architecture
 
-- **RedisCacheStore** (lib/redis-cache-store.js): Main cache store implementation that implements Undici's cache store interface
-- **RedisCacheManager** (lib/redis-cache-manager.js): Management interface for cache operations and monitoring
+- **ValkeyCacheStore** (lib/valkey-cache-store.js): Main cache store implementation that implements Undici's cache store interface
+- **ValkeyCacheManager** (lib/valkey-cache-manager.js): Management interface for cache operations and monitoring
 - **TrackingCache** (lib/tracking-cache.js): In-memory LRU cache for client-side tracking to reduce Redis round trips
 - **lib/entries.js**: Reads and writes the Redis keys of cache entries, shared by the store and the manager
 - **lib/keys.js**: The key layout, and the functions that build and parse keys
@@ -24,9 +24,9 @@ The architecture uses a dual-layer caching approach:
 The cache uses structured Redis keys (`{u}` is a hash of origin + path, used as the Cluster hash tag):
 - `index:{u}` - Hash with one field per method and Vary variant; lookups read only this and the value
 - `values:{u}:{id}` - Actual cached response data
-- `metadata:{u}:{origin}:{path}:{method}:{id}` - Cache entry metadata, used by RedisCacheManager
+- `metadata:{u}:{origin}:{path}:{method}:{id}` - Cache entry metadata, used by ValkeyCacheManager
 - `ids:{id}` - ID-to-metadata mapping
-- `cache-tags:{u}:{tags}:{id}` - Tag keys watched by RedisCacheManager
+- `cache-tags:{u}:{tags}:{id}` - Tag keys watched by ValkeyCacheManager
 - `tag-index:{tagHash}` - Set of index fields with the tag, used by `deleteTags()`
 
 ## Development Commands
@@ -68,7 +68,7 @@ node example/server.js
 # Run individual benchmark scenarios
 node benchmarks/bench-proxy-no-cache.js      # No caching baseline
 node benchmarks/bench-proxy-memory-cache.js  # In-memory caching  
-node benchmarks/bench-proxy-redis-cache.js   # Redis/Valkey caching
+node benchmarks/bench-proxy-valkey-cache.js   # Redis/Valkey caching
 ```
 
 ### Code Quality

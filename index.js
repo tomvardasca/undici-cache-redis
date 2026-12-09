@@ -1,8 +1,8 @@
 'use strict'
 
-const RedisCacheStore = require('./lib/redis-cache-store')
-const RedisCacheManager = require('./lib/redis-cache-manager')
+const ValkeyCacheStore = require('./lib/valkey-cache-store')
+const ValkeyCacheManager = require('./lib/valkey-cache-manager')
 
-module.exports = RedisCacheStore
-module.exports.RedisCacheStore = RedisCacheStore
-module.exports.RedisCacheManager = RedisCacheManager
+module.exports = ValkeyCacheStore
+module.exports.ValkeyCacheStore = ValkeyCacheStore
+module.exports.ValkeyCacheManager = ValkeyCacheManager

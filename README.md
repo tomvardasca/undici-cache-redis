@@ -1,4 +1,4 @@
-# undici-cache-redis
+# undici-cache-valkey
 
 A high-performance Redis-backed cache store for [Undici's](https://github.com/nodejs/undici) cache interceptor. This library provides seamless HTTP response caching with Redis/Valkey as the storage backend, featuring client-side caching, cache invalidation by tags, and support for managed Redis environments.
 
@@ -18,7 +18,7 @@ Built on top of [iovalkey](https://github.com/valkey-io/iovalkey) for optimal Re
 ## Installation
 
 ```bash
-npm install undici-cache-redis
+npm install undici-cache-valkey
 ```
 
 ## Quick Start
@@ -27,10 +27,10 @@ npm install undici-cache-redis
 
 ```javascript
 import { Agent, interceptors } from 'undici'
-import { RedisCacheStore } from 'undici-cache-redis'
+import { ValkeyCacheStore } from 'undici-cache-valkey'
 
 // Create a Redis cache store
-const store = new RedisCacheStore({
+const store = new ValkeyCacheStore({
   clientOpts: {
     host: 'localhost',
     port: 6379,
@@ -56,9 +56,9 @@ console.log(await response.body.text())
 
 ```javascript
 import { Agent, interceptors } from 'undici'
-import { RedisCacheStore } from 'undici-cache-redis'
+import { ValkeyCacheStore } from 'undici-cache-valkey'
 
-const store = new RedisCacheStore({
+const store = new ValkeyCacheStore({
   cacheTagsHeader: 'cache-tags' // Header to read cache tags from
 })
 
@@ -76,17 +76,17 @@ const response = await agent.request({
 await store.deleteTags(['user:123'])
 ```
 
-### Advanced Cache Management with RedisCacheManager
+### Advanced Cache Management with ValkeyCacheManager
 
 ```javascript
-import { RedisCacheStore, RedisCacheManager } from 'undici-cache-redis'
+import { ValkeyCacheStore, ValkeyCacheManager } from 'undici-cache-valkey'
 
 // Create both store and manager
-const store = new RedisCacheStore({
+const store = new ValkeyCacheStore({
   cacheTagsHeader: 'cache-tags'
 })
 
-const manager = new RedisCacheManager({
+const manager = new ValkeyCacheManager({
   clientOpts: { host: 'localhost', port: 6379 }
 })
 
@@ -128,9 +128,9 @@ const responseBody = await manager.getResponseById('some-entry-id', '')
 ### Cache Management
 
 ```javascript
-import { RedisCacheManager } from 'undici-cache-redis'
+import { ValkeyCacheManager } from 'undici-cache-valkey'
 
-const manager = new RedisCacheManager({
+const manager = new ValkeyCacheManager({
   clientOpts: {
     host: 'localhost',
     port: 6379
@@ -159,10 +159,10 @@ const responseBody = await manager.getResponseById('entry-id', 'my-app:cache:')
 
 ## Configuration Options
 
-### RedisCacheStore Options
+### ValkeyCacheStore Options
 
 ```typescript
-interface RedisCacheStoreOpts {
+interface ValkeyCacheStoreOpts {
   // Use an existing iovalkey Redis or Cluster client (not closed by close())
   client?: Redis | Cluster
 
@@ -212,10 +212,10 @@ interface RedisCacheStoreOpts {
 }
 ```
 
-### RedisCacheManager Options
+### ValkeyCacheManager Options
 
 ```typescript
-interface RedisCacheManagerOpts {
+interface ValkeyCacheManagerOpts {
   // Redis client options
   clientOpts?: {
     host?: string
@@ -235,10 +235,10 @@ interface RedisCacheManagerOpts {
 
 ```javascript
 import { Agent, interceptors, setGlobalDispatcher } from 'undici'
-import { RedisCacheStore } from 'undici-cache-redis'
+import { ValkeyCacheStore } from 'undici-cache-valkey'
 
 // Create a Redis cache store
-const store = new RedisCacheStore()
+const store = new ValkeyCacheStore()
 
 // Create agent with caching
 const agent = new Agent()
@@ -260,7 +260,7 @@ if (response.headers.get('x-cache') === 'HIT') {
 ### Working with Vary Headers
 
 ```javascript
-const store = new RedisCacheStore()
+const store = new ValkeyCacheStore()
 const agent = new Agent()
   .compose(interceptors.cache({ store }))
 
@@ -283,7 +283,7 @@ const responseFr = await agent.request({
 ### Manual Cache Operations
 
 ```javascript
-const store = new RedisCacheStore()
+const store = new ValkeyCacheStore()
 
 // Delete specific cache entries
 await store.deleteKeys([
@@ -300,7 +300,7 @@ await store.close()
 ### Error Handling
 
 ```javascript
-const store = new RedisCacheStore({
+const store = new ValkeyCacheStore({
   errorCallback: (err) => {
     console.error('Cache error:', err.message)
     // Send to monitoring service
@@ -314,7 +314,7 @@ const store = new RedisCacheStore({
 When using managed Redis services like AWS ElastiCache, some Redis commands may be restricted. Configure the cache manager accordingly:
 
 ```javascript
-const manager = new RedisCacheManager({
+const manager = new ValkeyCacheManager({
   clientConfigKeyspaceEventNotify: false, // Disable auto-configuration
   clientOpts: {
     host: 'your-elasticache-endpoint.cache.amazonaws.com',
@@ -409,7 +409,7 @@ Where `{prefix}` is your configured `keyPrefix`. The braced `{urlHash}` is a Val
 
 A lookup reads the index of a single URL (`HGETALL`) and then the selected value (`GET`). It never uses `SCAN` or `KEYS`, so its cost depends on the number of variants of that URL, not on the size of the database. Vary header names are normalized to lower case, request header matching is case-insensitive, `Vary: *` responses are not cached, and when several variants match the most specific one is returned.
 
-`delete()`, `deleteKeys()` and `deleteTags()` also use the indexes instead of scanning. `RedisCacheManager` still scans for its maintenance operations (`streamEntries()`, `getDependentEntries()` and cross-prefix invalidation).
+`delete()`, `deleteKeys()` and `deleteTags()` also use the indexes instead of scanning. `ValkeyCacheManager` still scans for its maintenance operations (`streamEntries()`, `getDependentEntries()` and cross-prefix invalidation).
 
 Index and tag index keys expire together with their longest-lived entry, and expired variants are removed from the index when the URL is written again.
 
@@ -417,24 +417,24 @@ Index and tag index keys expire together with their longest-lived entry, and exp
 
 ```javascript
 import { Cluster, Redis } from 'iovalkey'
-import { RedisCacheStore } from 'undici-cache-redis'
+import { ValkeyCacheStore } from 'undici-cache-valkey'
 
 // Use an existing client. close() does not quit it.
-const store = new RedisCacheStore({
+const store = new ValkeyCacheStore({
   client: new Redis({ host: 'localhost', port: 6379 }),
   keyPrefix: 'my-app:'
 })
 
 // Valkey/Redis Cluster, discovered from a single endpoint
-const clusterStore = new RedisCacheStore({
+const clusterStore = new ValkeyCacheStore({
   clusterUrl: 'clustercfg.my-cache.xxxxxx.use1.cache.amazonaws.com:6379',
   clusterOptions: { scaleReads: 'master' },
   keyPrefix: 'my-app:'
 })
 
 // ...or from startup nodes, or an existing Cluster client
-const startupNodesStore = new RedisCacheStore({ startupNodes: [{ host: '127.0.0.1', port: 7000 }] })
-const externalClusterStore = new RedisCacheStore({ client: new Cluster([{ host: '127.0.0.1', port: 7000 }]) })
+const startupNodesStore = new ValkeyCacheStore({ startupNodes: [{ host: '127.0.0.1', port: 7000 }] })
+const externalClusterStore = new ValkeyCacheStore({ client: new Cluster([{ host: '127.0.0.1', port: 7000 }]) })
 ```
 
 Client-side tracking is disabled in cluster mode, because tracking invalidations are delivered per node. With a standalone `client`, tracking is enabled on that connection, so pass `tracking: false` if the client is shared with code that should not be tracked.
@@ -444,7 +444,7 @@ Client-side tracking is disabled in cluster mode, because tracking invalidations
 For AWS ElastiCache with cluster mode enabled, pass the configuration endpoint as `clusterUrl`. Use a `rediss://` URL or `clientOpts.tls` when in-transit encryption is enabled:
 
 ```javascript
-const store = new RedisCacheStore({
+const store = new ValkeyCacheStore({
   clusterUrl: 'rediss://clustercfg.my-cache.xxxxxx.use1.cache.amazonaws.com:6379',
   keyPrefix: 'my-service:cache:',
   clientOpts: {
@@ -459,7 +459,7 @@ const store = new RedisCacheStore({
 
 Entries written by previous versions are not indexed, so lookups don't find them. Flush the cache when upgrading, or let the old entries expire.
 
-Index keys written by `@tomvardasca/undici-cache-redis` 1.x (`cache:v2:*`) are no longer used. On servers without hash field expiration they never expire, so remove them after upgrading:
+Index keys written by `undici-cache-valkey` 1.x (`cache:v2:*`) are no longer used. On servers without hash field expiration they never expire, so remove them after upgrading:
 
 ```sh
 valkey-cli --scan --pattern '*cache:v2:*' | xargs -r valkey-cli unlink
@@ -550,7 +550,7 @@ flowchart TD
 
 ## API Reference
 
-### RedisCacheStore
+### ValkeyCacheStore
 
 #### Methods
 
@@ -565,7 +565,7 @@ flowchart TD
 
 - `write` - Emitted when a cache entry is written
 
-### RedisCacheManager
+### ValkeyCacheManager
 
 #### Methods
 
@@ -589,7 +589,7 @@ flowchart TD
 **Connection Errors**
 ```javascript
 // Ensure Redis is running and accessible
-const store = new RedisCacheStore({
+const store = new ValkeyCacheStore({
   clientOpts: {
     host: 'localhost',
     port: 6379,
@@ -602,7 +602,7 @@ const store = new RedisCacheStore({
 **Memory Issues**
 ```javascript
 // Limit cache size to prevent memory exhaustion
-const store = new RedisCacheStore({
+const store = new ValkeyCacheStore({
   maxEntrySize: 1024 * 1024, // 1MB per entry
   maxSize: 100 * 1024 * 1024, // 100MB total
   maxCount: 10000 // Max 10k entries
@@ -612,7 +612,7 @@ const store = new RedisCacheStore({
 **Managed Redis Issues**
 ```javascript
 // For AWS ElastiCache or similar services
-const manager = new RedisCacheManager({
+const manager = new ValkeyCacheManager({
   clientConfigKeyspaceEventNotify: false,
   clientOpts: {
     host: 'your-cluster.cache.amazonaws.com',

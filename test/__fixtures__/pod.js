@@ -1,12 +1,12 @@
 'use strict'
 
-// One "pod": a process with its own RedisCacheStore and tracking cache,
+// One "pod": a process with its own ValkeyCacheStore and tracking cache,
 // driven by the parent test over IPC.
 
 const { once } = require('node:events')
-const RedisCacheStore = require('../../lib/redis-cache-store')
+const ValkeyCacheStore = require('../../lib/valkey-cache-store')
 
-const store = new RedisCacheStore({
+const store = new ValkeyCacheStore({
   clientOpts: { keyPrefix: process.env.KEY_PREFIX },
   cacheTagsHeader: 'cache-tag',
   errorCallback: (err) => process.send({ error: err.message })

@@ -1,6 +1,6 @@
 # Performance Benchmarks
 
-This directory contains performance benchmarks for `undici-cache-redis` using [autocannon](https://github.com/mcollina/autocannon).
+This directory contains performance benchmarks for `undici-cache-valkey` using [autocannon](https://github.com/mcollina/autocannon).
 
 ## Architecture
 
@@ -84,7 +84,7 @@ This will:
 ```bash
 node benchmarks/bench-proxy-no-cache.js      # Test proxy without caching
 node benchmarks/bench-proxy-memory-cache.js  # Test proxy with in-memory cache
-node benchmarks/bench-proxy-redis-cache.js   # Test proxy with Redis cache
+node benchmarks/bench-proxy-valkey-cache.js   # Test proxy with Redis cache
 ```
 
 ## Benchmark Scenarios
@@ -99,7 +99,7 @@ node benchmarks/bench-proxy-redis-cache.js   # Test proxy with Redis cache
 - Cache is local to the proxy process
 - Fast but not shared across instances
 
-### 3. Redis Cache (`bench-proxy-redis-cache.js`)
+### 3. Redis Cache (`bench-proxy-valkey-cache.js`)
 - Proxy uses Redis-backed cache with client-side tracking
 - Cache is shared across multiple proxy instances
 - Production-ready configuration with cache tags support
@@ -168,7 +168,7 @@ CACHE_TYPE=redis PROXY_PORT=8080 node proxy-server.js
 
 ### Redis Cache Options
 ```javascript
-const redisCacheStore = new RedisCacheStore({
+const redisCacheStore = new ValkeyCacheStore({
   clientOpts: {
     host: 'localhost',
     port: 6379

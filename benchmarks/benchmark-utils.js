@@ -2,7 +2,7 @@
 
 const autocannon = require('autocannon')
 const { spawn } = require('child_process')
-const { RedisCacheStore } = require('../index.js')
+const { ValkeyCacheStore } = require('../index.js')
 
 const BACKEND_URL = 'http://localhost:3000'
 const DEFAULT_REQUESTS = [
@@ -39,7 +39,7 @@ async function waitForServer (url, maxAttempts = 30) {
 
 async function clearRedisCache () {
   try {
-    const redisCacheStore = new RedisCacheStore({
+    const redisCacheStore = new ValkeyCacheStore({
       clientOpts: {
         host: 'localhost',
         port: 6379

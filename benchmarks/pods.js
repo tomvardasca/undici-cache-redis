@@ -70,12 +70,12 @@ async function write (store, path, i) {
 
 function loadStore () {
   const lib = require(resolve(args.lib, 'index.js'))
-  return lib.RedisCacheStore ?? lib
+  return lib.ValkeyCacheStore ?? lib
 }
 
 // A store whose commands are attributed to the lookup that sent them, to
 // know which lookups were answered from the pod's own memory
-async function createCountingStore (RedisCacheStore, requestContext) {
+async function createCountingStore (ValkeyCacheStore, requestContext) {
   let sent = 0
   const redis = new Redis({ host: args.host, enableAutoPipelining: true })
   const client = new Proxy(redis, {
@@ -93,14 +93,14 @@ async function createCountingStore (RedisCacheStore, requestContext) {
 
   const opts = { tracking: args.tracking === 'on', cacheTagsHeader: 'cache-tags', errorCallback: () => {} }
   // clientOpts too: some versions connect their tracking subscriber with it
-  const store = new RedisCacheStore({ ...opts, client, clientOpts: { host: args.host } })
+  const store = new ValkeyCacheStore({ ...opts, client, clientOpts: { host: args.host } })
   await store.get(cacheKey('/probe', 0))
   if (sent > 0) return { store, countsCommands: true }
 
   // This version doesn't support `client`
   await store.close().catch(() => {})
   redis.disconnect()
-  return { store: new RedisCacheStore({ ...opts, clientOpts: { host: args.host } }), countsCommands: false }
+  return { store: new ValkeyCacheStore({ ...opts, clientOpts: { host: args.host } }), countsCommands: false }
 }
 
 async function worker () {
@@ -165,8 +165,8 @@ async function coordinator () {
   }
 
   // The hot URLs every pod requests
-  const RedisCacheStore = loadStore()
-  const seeder = new RedisCacheStore({ clientOpts: { host: args.host }, tracking: false, cacheTagsHeader: 'cache-tags', errorCallback: () => {} })
+  const ValkeyCacheStore = loadStore()
+  const seeder = new ValkeyCacheStore({ clientOpts: { host: args.host }, tracking: false, cacheTagsHeader: 'cache-tags', errorCallback: () => {} })
   for (let i = 0; i < KEYS; i += 100) {
     await Promise.all(Array.from({ length: 100 }, (_, j) => write(seeder, `/item/${i + j}`, i + j)))
   }

@@ -1,7 +1,7 @@
 'use strict'
 
 const { Agent, interceptors, setGlobalDispatcher } = require('undici')
-const { RedisCacheStore, RedisCacheManager } = require('../index.js')
+const { ValkeyCacheStore, ValkeyCacheManager } = require('../index.js')
 
 const API_BASE_URL = 'http://localhost:3000'
 
@@ -53,7 +53,7 @@ const tracker = new PerformanceTracker()
 
 async function createCachedAgent () {
   // Create Redis cache store with configuration
-  const cacheStore = new RedisCacheStore({
+  const cacheStore = new ValkeyCacheStore({
     clientOpts: { host: 'localhost', port: 6379 },
     cacheTagsHeader: 'Cache-Tags', // Header name for cache tags
     tracking: true, // Enable client-side tracking for performance
@@ -64,7 +64,7 @@ async function createCachedAgent () {
   })
 
   // Create cache manager for administrative operations
-  const cacheManager = new RedisCacheManager({
+  const cacheManager = new ValkeyCacheManager({
     clientOpts: { host: 'localhost', port: 6379 }
   })
 

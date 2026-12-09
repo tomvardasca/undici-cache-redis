@@ -1,7 +1,7 @@
 'use strict'
 
 const { Agent, interceptors, setGlobalDispatcher } = require('undici')
-const { RedisCacheStore, RedisCacheManager } = require('../index.js')
+const { ValkeyCacheStore, ValkeyCacheManager } = require('../index.js')
 const { promisify } = require('util')
 
 const sleep = promisify(setTimeout)
@@ -9,7 +9,7 @@ const API_BASE_URL = 'http://localhost:3000'
 
 // Advanced cache store with custom configuration
 async function createAdvancedCacheStore () {
-  const cacheStore = new RedisCacheStore({
+  const cacheStore = new ValkeyCacheStore({
     clientOpts: { host: 'localhost', port: 6379 },
     cacheTagsHeader: 'Cache-Tags',
     tracking: true,
@@ -43,7 +43,7 @@ async function demonstrateCacheStampede () {
   console.info('\n=== Cache Stampede Protection Demo ===\n')
 
   const { agent: sharedAgent, cacheStore } = await createAdvancedAgent()
-  const cacheManager = new RedisCacheManager({
+  const cacheManager = new ValkeyCacheManager({
     clientOpts: { host: 'localhost', port: 6379 }
   })
 
@@ -96,7 +96,7 @@ async function demonstrateCacheStampede () {
 async function demonstrateConditionalCaching () {
   console.info('\n=== Conditional Caching Demo ===\n')
 
-  const cacheStore = new RedisCacheStore({
+  const cacheStore = new ValkeyCacheStore({
     clientOpts: { host: 'localhost', port: 6379 }
   })
 
@@ -138,7 +138,7 @@ async function demonstrateConditionalCaching () {
   console.info('Request 3: Personalized recommendations - caching based on headers')
 
   // Check what was actually cached
-  const cacheManager = new RedisCacheManager({ clientOpts: { host: 'localhost', port: 6379 } })
+  const cacheManager = new ValkeyCacheManager({ clientOpts: { host: 'localhost', port: 6379 } })
   let entryCount = 0
   await cacheManager.streamEntries(() => entryCount++, '')
   console.info({ cachedEntries: entryCount }, 'Cache statistics after conditional caching')
@@ -219,7 +219,7 @@ async function demonstrateCacheWarming () {
 async function demonstrateCacheAnalytics () {
   console.info('\n=== Cache Analytics Demo ===\n')
 
-  const cacheManager = new RedisCacheManager({
+  const cacheManager = new ValkeyCacheManager({
     clientOpts: { host: 'localhost', port: 6379 }
   })
 

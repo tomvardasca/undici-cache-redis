@@ -6,11 +6,11 @@ const { strictEqual, deepStrictEqual, notEqual, equal, fail, ok } = require('nod
 const { Readable } = require('node:stream')
 const { once } = require('node:events')
 const { Redis } = require('iovalkey')
-const RedisCacheStore = require('../lib/redis-cache-store')
+const ValkeyCacheStore = require('../lib/valkey-cache-store')
 const { getAllKeys, cleanValkey } = require('./helper.js')
 const { setTimeout: sleep } = require('node:timers/promises')
 
-cacheStoreTests(RedisCacheStore)
+cacheStoreTests(ValkeyCacheStore)
 
 const errorKey = {
   origin: 'http://test-origin',
