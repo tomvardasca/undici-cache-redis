@@ -4,36 +4,36 @@ This file provides guidance to Codex (Codex.ai/code) when working with code in t
 
 ## Project Overview
 
-This is `undici-cache-valkey`, a Redis-backed cache store for Undici's cache interceptor. It provides a cache implementation that integrates with Undici's HTTP client to cache responses in Redis/Valkey, offering both in-memory tracking and persistent storage.
+This is `undici-cache-valkey`, a Valkey cache store for Undici's cache interceptor. It needs Valkey 9.0 or later: entries are hash fields with their own expiration (`HSETEX`).
 
 ### Core Architecture
 
-- **ValkeyCacheStore** (lib/valkey-cache-store.js): Main cache store implementation that implements Undici's cache store interface
-- **ValkeyCacheManager** (lib/valkey-cache-manager.js): Management interface for cache operations and monitoring
-- **TrackingCache** (lib/tracking-cache.js): In-memory LRU cache for client-side tracking to reduce Redis round trips
-- **lib/entries.js**: Reads and writes the Redis keys of cache entries, shared by the store and the manager
-- **lib/keys.js**: The key layout, and the functions that build and parse keys
+- **ValkeyCacheStore** (lib/valkey-cache-store.js): The cache store, implements Undici's cache store interface
+- **ValkeyCacheManager** (lib/valkey-cache-manager.js): Lists and deletes entries, for tools
+- **TrackingCache** (lib/tracking-cache.js): In-memory cache of the entries and misses a process read, kept valid by client-side tracking invalidations
+- **lib/entries.js**: Reads, writes and deletes entries, shared by the store and the manager. Holds the two Lua scripts.
+- **lib/keys.js**: The key layout, and the functions that build and parse keys, fields and ids
 - **lib/vary.js**: Vary normalization and matching
-
-The architecture uses a dual-layer caching approach:
-1. Optional client-side tracking cache (TrackingCache) for frequently accessed items
-2. Persistent Redis storage for the main cache data
 
 ### Key Storage Patterns
 
-The cache uses structured Redis keys (`{u}` is a hash of origin + path, used as the Cluster hash tag):
-- `index:{u}` - Hash with one field per method and Vary variant; lookups read only this and the value
-- `values:{u}:{id}` - Actual cached response data
-- `metadata:{u}:{origin}:{path}:{method}:{id}` - Cache entry metadata, used by ValkeyCacheManager
-- `ids:{id}` - ID-to-metadata mapping
-- `cache-tags:{u}:{tags}:{id}` - Tag keys watched by ValkeyCacheManager
-- `tag-index:{tagHash}` - Set of index fields with the tag, used by `deleteTags()`
+`{u}` is a hash of origin + path and `{t}` a hash of a cache tag. Both are Cluster hash tags.
+
+- `entries:{u}` - Hash with one field per response variant: head as JSON, a newline, the body. A field expires at its `deleteAt`. The `names` field lists the `method:names` of the variants written to the key.
+- `tags:{t}` - Hash with one field per entry written with the tag, named by the entry id (`{u}:{field}`). A field lives at least as long as its entry.
+
+The field of an entry is `method:names:hash`, built from the Vary header names and a hash of the request's values for them. A lookup computes the fields a request can match and reads them and `names` with one `HMGET`.
+
+Rules that keep it race-safe:
+- An entry is one field, written by one command. There is no index that can point at a missing value.
+- Tag fields are only removed by expiration, and their expiration is only extended. A purge deletes every entry a tag lists, so it can delete an entry that was written again without the tag. It never leaves a tagged entry behind.
+- A write or delete invalidates the process's own tracking cache before it sends anything.
 
 ## Development Commands
 
 ### Testing
 ```bash
-# Run all tests (requires Redis/Valkey running)
+# Run all tests (requires Valkey running)
 npm test
 
 # Start Valkey containers for testing
@@ -53,10 +53,10 @@ npm run bench
 ```
 
 The benchmark script automatically:
-- Checks prerequisites (Node.js, dependencies, Redis/Valkey connection)
-- Starts Redis/Valkey if needed: `npm run valkey`
+- Checks prerequisites (Node.js, dependencies, Valkey connection)
+- Starts Valkey if needed: `npm run valkey`
 - Starts the backend server if not already running
-- Runs all three benchmark scenarios (No Cache, Memory Cache, Redis Cache)
+- Runs all three benchmark scenarios (No Cache, Memory Cache, Valkey Cache)
 - Provides comprehensive performance comparison and analysis
 - Cleans up all processes when finished
 
@@ -68,7 +68,7 @@ node example/server.js
 # Run individual benchmark scenarios
 node benchmarks/bench-proxy-no-cache.js      # No caching baseline
 node benchmarks/bench-proxy-memory-cache.js  # In-memory caching  
-node benchmarks/bench-proxy-valkey-cache.js   # Redis/Valkey caching
+node benchmarks/bench-proxy-valkey-cache-only.js   # Valkey caching
 ```
 
 ### Code Quality
@@ -82,22 +82,22 @@ npm run lint:fix
 
 ## Testing Setup
 
-Tests require a running Redis/Valkey instance. The project includes Docker Compose configurations:
+Tests require a running Valkey instance. The project includes Docker Compose configurations:
 - `plain-valkey` on port 6379 (default test target)
 - `valkey-cluster` on ports 7000-7002 (three-master cluster for `npm run test:cluster`)
 
-Test helper functions are available in test/helper.js:8 for Redis cleanup and data compression utilities.
+Test helper functions are available in test/helper.js:8 for Valkey cleanup and data compression utilities.
 
 ## Code Patterns
 
 ### Error Handling
-All Redis operations include error callbacks that can be customized via `opts.errorCallback`. Default behavior logs errors to console.
+Store methods catch errors and pass them to `opts.errorCallback` (default: log to console). A failed lookup is a miss. A failed write fails the write stream.
 
 ### Client-Side Tracking
-When enabled (default), uses Redis client-side caching with key invalidation notifications. Can be disabled by setting `tracking: false` in options.
+Enabled by default on a standalone server (`tracking: false` disables it). Invalidations are redirected to a second connection. When either connection drops the tracking cache is cleared, and it is only used again once tracking is restored.
 
 ### Cache Tagging
-Supports cache invalidation by tags via configurable header (set via `cacheTagsHeader` option). Tags are stored in separate Redis keys for efficient bulk invalidation.
+`cacheTagsHeader` names the response header with the tags. `deleteTags()` reads the tag hashes and deletes the listed entries.
 
-### Key Serialization
-All cache keys are URL-encoded and follow structured patterns. Metadata keys include origin, path, method, and unique ID components.
+### Scripts
+Writes go through two scripts defined with `defineCommand` (`ucvSetEntry`, `ucvTagEntry`). iovalkey does not know the Valkey 9 hash commands, so it can only route them to a Cluster node through the keys of a script.

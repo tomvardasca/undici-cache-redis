@@ -1,661 +1,159 @@
 # undici-cache-valkey
 
-A high-performance Redis-backed cache store for [Undici's](https://github.com/nodejs/undici) cache interceptor. This library provides seamless HTTP response caching with Redis/Valkey as the storage backend, featuring client-side caching, cache invalidation by tags, and support for managed Redis environments.
+A [Valkey](https://valkey.io) cache store for the cache interceptor of [Undici](https://github.com/nodejs/undici). It needs Valkey 9.0 or later.
 
-Built on top of [iovalkey](https://github.com/valkey-io/iovalkey) for optimal Redis/Valkey connectivity.
+It started as a fork of [undici-cache-redis](https://github.com/platformatic/undici-cache-redis). It uses [iovalkey](https://github.com/valkey-io/iovalkey).
 
-## Features
+- One command per lookup, and one script call per write plus one for each cache tag.
+- Responses expire on the server. The store never scans the keyspace.
+- Client-side caching: a process answers repeated lookups from memory, and the server tells it when a URL changes.
+- Cache tags: delete every response that has a tag.
+- Valkey Cluster.
 
-- 🚀 **High Performance**: Redis-backed caching with client-side optimization
-- 🏷️ **Cache Tags**: Invalidate cached responses by custom tags
-- 🔄 **Automatic Invalidation**: Smart cache invalidation on mutating operations
-- 📊 **Cache Management**: Built-in cache manager for monitoring and administration
-- 🌐 **Vary Header Support**: Proper handling of content negotiation
-- ☁️ **Cloud Ready**: Works with managed Redis services (AWS ElastiCache, etc.)
-- 💾 **Binary Support**: Handles both text and binary response data
-- 📈 **Tracking Cache**: Client-side caching for improved performance
-
-## Installation
+## Install
 
 ```bash
 npm install undici-cache-valkey
 ```
 
-## Quick Start
+## Usage
 
-### Basic Usage
-
-```javascript
-import { Agent, interceptors } from 'undici'
-import { ValkeyCacheStore } from 'undici-cache-valkey'
-
-// Create a Redis cache store
-const store = new ValkeyCacheStore({
-  clientOpts: {
-    host: 'localhost',
-    port: 6379,
-    keyPrefix: 'my-app:cache:'
-  }
-})
-
-// Create Undici agent with caching
-const agent = new Agent()
-  .compose(interceptors.cache({ store }))
-
-// Make requests - responses will be automatically cached
-const response = await agent.request({
-  origin: 'https://api.example.com',
-  method: 'GET',
-  path: '/users/123'
-})
-
-console.log(await response.body.text())
-```
-
-### Cache Invalidation by Tags
-
-```javascript
-import { Agent, interceptors } from 'undici'
-import { ValkeyCacheStore } from 'undici-cache-valkey'
-
-const store = new ValkeyCacheStore({
-  cacheTagsHeader: 'cache-tags' // Header to read cache tags from
-})
-
-const agent = new Agent()
-  .compose(interceptors.cache({ store }))
-
-// Server responds with: Cache-Tags: user:123,profile
-const response = await agent.request({
-  origin: 'https://api.example.com',
-  method: 'GET',
-  path: '/users/123'
-})
-
-// Later, invalidate all cached responses tagged with 'user:123'
-await store.deleteTags(['user:123'])
-```
-
-### Advanced Cache Management with ValkeyCacheManager
-
-```javascript
-import { ValkeyCacheStore, ValkeyCacheManager } from 'undici-cache-valkey'
-
-// Create both store and manager
-const store = new ValkeyCacheStore({
-  cacheTagsHeader: 'cache-tags'
-})
-
-const manager = new ValkeyCacheManager({
-  clientOpts: { host: 'localhost', port: 6379 }
-})
-
-// Analyze cache contents
-await manager.streamEntries((entry) => {
-  console.log(`Entry: ${entry.path}, Tags: [${entry.cacheTags.join(', ')}]`)
-}, '')
-
-// Invalidate by tags using the store
-await store.deleteTags(['user:123', 'products'])
-
-// Clean up specific entries by ID
-const entriesToDelete = []
-await manager.streamEntries((entry) => {
-  if (entry.path.startsWith('/api/products/')) {
-    entriesToDelete.push(entry.id)
-  }
-}, '')
-
-if (entriesToDelete.length > 0) {
-  await manager.deleteIds(entriesToDelete, '')
-}
-
-// Get response body for debugging
-const responseBody = await manager.getResponseById('some-entry-id', '')
-```
-
-### Cache Management
-
-```javascript
-import { ValkeyCacheManager } from 'undici-cache-valkey'
-
-const manager = new ValkeyCacheManager({
-  clientOpts: {
-    host: 'localhost',
-    port: 6379
-  }
-})
-
-// Stream all cache entries
-await manager.streamEntries((entry) => {
-  console.log('Entry:', entry.origin, entry.path, entry.statusCode)
-}, 'my-app:cache:')
-
-// Get response body by ID
-const responseBody = await manager.getResponseById('entry-id', 'my-app:cache:')
-```
-
-## Configuration Options
-
-### ValkeyCacheStore Options
-
-```typescript
-interface ValkeyCacheStoreOpts {
-  // Use an existing iovalkey Redis or Cluster client (not closed by close())
-  client?: Redis | Cluster
-
-  // Defaults to "cluster" when clusterUrl or startupNodes is set
-  mode?: "standalone" | "cluster" | "auto"
-
-  // Valkey/Redis Cluster endpoint. Can be an AWS ElastiCache
-  // configuration endpoint host or redis:// / rediss:// URL.
-  clusterUrl?: string
-
-  // Valkey/Redis Cluster startup nodes and iovalkey cluster options
-  startupNodes?: ClusterNode | ClusterNode[]
-  clusterOptions?: ClusterOptions
-
-  // Prefix applied by this library. Prefer this over clientOpts.keyPrefix.
-  keyPrefix?: string
-
-  // Redis client options (passed to iovalkey)
-  clientOpts?: {
-    host?: string
-    port?: number
-    keyPrefix?: string
-    // ... other iovalkey options
-  }
-  
-  // Maximum size in bytes for a single cached response
-  maxEntrySize?: number
-
-  // Allow explicitly cacheable 5xx responses to be stored (default: false)
-  cacheErrorResponses?: boolean
-  
-  // Maximum total cache size (for client-side cache)
-  maxSize?: number
-  
-  // Maximum number of entries (for client-side cache)
-  maxCount?: number
-  
-  // Enable/disable client-side tracking cache (default: true, not
-  // available in cluster mode)
-  tracking?: boolean
-  
-  // Header name to read cache tags from responses
-  cacheTagsHeader?: string
-  
-  // Error callback function
-  errorCallback?: (err: Error) => void
-}
-```
-
-### ValkeyCacheManager Options
-
-```typescript
-interface ValkeyCacheManagerOpts {
-  // Redis client options
-  clientOpts?: {
-    host?: string
-    port?: number
-    // ... other iovalkey options
-  }
-  
-  // Whether to configure keyspace event notifications (default: true)
-  // Set to false for managed Redis services
-  clientConfigKeyspaceEventNotify?: boolean
-}
-```
-
-## Advanced Usage Examples
-
-### Using with fetch()
-
-```javascript
+```js
 import { Agent, interceptors, setGlobalDispatcher } from 'undici'
 import { ValkeyCacheStore } from 'undici-cache-valkey'
 
-// Create a Redis cache store
-const store = new ValkeyCacheStore()
+const store = new ValkeyCacheStore({
+  clientOpts: { host: 'localhost', port: 6379 },
+  keyPrefix: 'my-app:',
+  cacheTagsHeader: 'cache-tags'
+})
 
-// Create agent with caching
-const agent = new Agent()
-  .compose(interceptors.cache({ store }))
+setGlobalDispatcher(new Agent().compose(interceptors.cache({ store })))
 
-// Set as global dispatcher to enable caching for fetch
-setGlobalDispatcher(agent)
-
-// Now fetch() automatically uses the cache!
+// fetch() and undici.request() now use the cache
 const response = await fetch('https://api.example.com/users/123')
-const data = await response.json()
 
-// Cache headers are available
-if (response.headers.get('x-cache') === 'HIT') {
-  console.log('Response was served from cache!')
-}
-```
-
-### Working with Vary Headers
-
-```javascript
-const store = new ValkeyCacheStore()
-const agent = new Agent()
-  .compose(interceptors.cache({ store }))
-
-// Different responses cached based on Accept-Language header
-const responseEn = await agent.request({
-  origin: 'https://api.example.com',
-  method: 'GET',
-  path: '/content',
-  headers: { 'Accept-Language': 'en' }
-})
-
-const responseFr = await agent.request({
-  origin: 'https://api.example.com',
-  method: 'GET',
-  path: '/content',
-  headers: { 'Accept-Language': 'fr' }
-})
-```
-
-### Manual Cache Operations
-
-```javascript
-const store = new ValkeyCacheStore()
-
-// Delete specific cache entries
-await store.deleteKeys([
-  { origin: 'https://api.example.com', method: 'GET', path: '/users/123' }
-])
-
-// Delete by cache tags
-await store.deleteTags(['user:123', 'profile'])
-
-// Close the store when done
 await store.close()
 ```
 
-### Error Handling
+## Options
 
-```javascript
-const store = new ValkeyCacheStore({
-  errorCallback: (err) => {
-    console.error('Cache error:', err.message)
-    // Send to monitoring service
-    monitoringService.error('cache_error', err)
-  }
-})
+| Option | Default | |
+| --- | --- | --- |
+| `clientOpts` | `{}` | Options for the iovalkey client. |
+| `client` | | An iovalkey `Redis` or `Cluster` client to use. `close()` does not close it. |
+| `clusterUrl`, `startupNodes`, `clusterOptions` | | Connect to a Valkey Cluster. `clusterUrl` can be the configuration endpoint of AWS ElastiCache. |
+| `mode` | | `'standalone'` ignores the cluster options. `'cluster'` connects to a cluster on `localhost:6379` when none is given. |
+| `keyPrefix` | `clientOpts.keyPrefix` or `''` | Prefix of every key. |
+| `tracking` | `true` | Client-side caching. Not available with a cluster. |
+| `maxCount`, `maxSize` | no limit | Entries, and bytes of bodies, kept in the memory of the process by client-side caching. |
+| `maxEntrySize` | no limit | Responses with a body of this size or larger are not stored. |
+| `cacheTagsHeader` | | Response header with the cache tags of a response, separated by commas. |
+| `cacheErrorResponses` | `false` | Store responses with status 500 or higher. |
+| `errorCallback` | logs the error | Called with every error of the store. A failed lookup is a miss. |
+
+## Cache tags
+
+```js
+// The origin answers with `cache-tags: product:42,products`
+await store.deleteTags(['product:42'])
+
+// Responses that have both tags
+await store.deleteTags([['products', 'category:shoes']])
 ```
 
-## Managed Redis Services
+`store.delete(key)` deletes every response of the URL. Undici calls it after an unsafe request, for example a `POST`, to the URL. It also deletes the responses that have all the cache tags of a deleted response.
 
-When using managed Redis services like AWS ElastiCache, some Redis commands may be restricted. Configure the cache manager accordingly:
+`deleteTags()` deletes the responses of the key prefix of the store.
 
-```javascript
-const manager = new ValkeyCacheManager({
-  clientConfigKeyspaceEventNotify: false, // Disable auto-configuration
-  clientOpts: {
-    host: 'your-elasticache-endpoint.cache.amazonaws.com',
-    port: 6379
-  }
-})
+A tag lists a response until the response expires. If the origin answers a URL again without one of its tags, a purge of that tag still deletes the response. A purge can delete too much. It does not leave a tagged response behind.
+
+## Client-side caching
+
+With `tracking: true`, the store keeps the responses it reads in memory. Valkey records which URLs each process read and sends an invalidation when one changes, so a write, a delete or a purge in one process reaches every other process. The store also remembers the URLs that have nothing cached.
+
+The store clears its memory when it loses one of its two connections. It trusts its memory again when tracking is restored.
+
+Client-side caching needs a standalone server. The store turns it off for a cluster.
+
+## Cluster
+
+```js
+const store = new ValkeyCacheStore({ clusterUrl: 'rediss://my-cluster.cache.amazonaws.com:6379' })
 ```
 
-Ensure your managed Redis instance has the following configuration:
-- `notify-keyspace-events AKE` (if not automatically configured)
+All the responses of a URL are in one key, so they are in one slot. Each tag is one key.
 
-## Multi-Host Architecture
+## Manager
 
-```mermaid
-graph TB
-    subgraph "Users"
-        U1[User 1]
-        U2[User 2]
-        U3[User N]
-    end
-    
-    subgraph "Host 1"
-        A1[App]
-        B1[Local Cache]
-    end
-    
-    subgraph "Host 2" 
-        A2[App]
-        B2[Local Cache]
-    end
-    
-    subgraph "Host N"
-        A3[App]
-        B3[Local Cache]
-    end
-    
-    subgraph "Redis/Valkey"
-        R[Shared Cache Storage<br/>+ Invalidation Events]
-    end
-    
-    subgraph "External APIs"
-        API[HTTP APIs]
-    end
-    
-    U1 --> A1
-    U2 --> A2
-    U3 --> A3
-    
-    A1 <--> B1
-    A2 <--> B2
-    A3 <--> B3
-    
-    B1 <--> R
-    B2 <--> R
-    B3 <--> R
-    
-    A1 --> API
-    A2 --> API
-    A3 --> API
-    
-    R -.-> B1
-    R -.-> B2
-    R -.-> B3
-    
-    classDef users fill:#e8f5e8
-    classDef app fill:#e3f2fd
-    classDef cache fill:#f3e5f5
-    classDef redis fill:#ffebee
-    classDef api fill:#fff3e0
-    
-    class U1,U2,U3 users
-    class A1,A2,A3 app
-    class B1,B2,B3 cache
-    class R redis
-    class API api
+`ValkeyCacheManager` lists and deletes entries. It is meant for tools, not for the request path.
+
+```js
+import { ValkeyCacheManager } from 'undici-cache-valkey'
+
+const manager = new ValkeyCacheManager({ clientOpts: { host: 'localhost' } })
+
+// The key prefix is a glob pattern here. '*' lists the entries of every prefix.
+await manager.streamEntries((entry) => {
+  console.log(entry.id, entry.keyPrefix, entry.origin, entry.path, entry.cacheTags)
+}, 'my-app:')
+
+const body = await manager.getResponseById(id, 'my-app:')
+const sameTags = await manager.getDependentEntries(id, 'my-app:')
+await manager.deleteIds([id], 'my-app:')
+
+await manager.close()
 ```
 
-**Flow**: Users make requests → Apps check local/Redis cache → If miss, fetch from APIs → Cache responses → Invalidation events sync all hosts.
+`streamEntries()` scans the whole keyspace. The other methods do not.
 
-## Cache Key Structure
+## How it is stored
 
-The library uses a structured approach to Redis keys:
+`{u}` is a hash of the origin and the path. `{t}` is a hash of a tag. Both are cluster hash tags.
 
-- **Index keys**: `{prefix}index:{urlHash}` - one hash per origin + path, with one field per method and Vary variant
-- **Value keys**: `{prefix}values:{urlHash}:{id}`
-- **Metadata keys**: `{prefix}metadata:{urlHash}:{origin}:{path}:{method}:{id}`
-- **ID keys**: `{prefix}ids:{id}`
-- **Tag keys**: `{prefix}cache-tags:{urlHash}:{tag1}:{tag2}:{id}`
-- **Tag index keys**: `{prefix}tag-index:{tagHash}` - a set of the index fields that have the tag
+| Key | Type | Content |
+| --- | --- | --- |
+| `entries:{u}` | hash | One field for each cached response of the URL. A field holds the head of the response as JSON, a newline and the body. It expires at the `deleteAt` of the response. The `names` field lists the method and `Vary` header names of the responses written to the key. |
+| `tags:{t}` | hash | One field for each response written with the tag, named by the id of the response. It expires when the response does. |
 
-Where `{prefix}` is your configured `keyPrefix`. The braced `{urlHash}` is a Valkey/Redis Cluster hash tag, so every key read by a lookup lives in the same slot. Entry IDs are derived from the URL, method and Vary values unless an explicit `key.id` is supplied, so writing the same variant again overwrites it in place.
+The field of a response is `method:names:hash`. `names` are the header names of its `Vary`, and `hash` covers the values the request had for them. A lookup computes the field for each set of names it has seen and reads them, with `names`, in one `HMGET`. A URL that varies on other names costs one more command, once for each process.
 
-A lookup reads the index of a single URL (`HGETALL`) and then the selected value (`GET`). It never uses `SCAN` or `KEYS`, so its cost depends on the number of variants of that URL, not on the size of the database. Vary header names are normalized to lower case, request header matching is case-insensitive, `Vary: *` responses are not cached, and when several variants match the most specific one is returned.
+Both keys also expire as a whole, when their last field does. A hash with only field expirations is never evicted by the `volatile-*` policies.
 
-`delete()`, `deleteKeys()` and `deleteTags()` also use the indexes instead of scanning. `ValkeyCacheManager` still scans for its maintenance operations (`streamEntries()`, `getDependentEntries()` and cross-prefix invalidation).
+## Limits
 
-Index and tag index keys expire together with their longest-lived entry, and expired variants are removed from the index when the URL is written again.
+- Under memory pressure Valkey can evict a `tags:{t}` key. Responses with that tag are then not purged by `deleteTags()`, until they are written again. Give the server enough memory, or do not rely on tags with eviction.
+- `delete()` and `deleteKeys()` read the responses of the URL to find their tags, bodies included.
+- `deleteTags()` reads every member of the tag with one `HKEYS`.
+- Clocks: a response is served until its `deleteAt` on the clock of the process, and removed at `deleteAt` on the clock of the server.
 
-### Cluster and Externally Supplied Clients
+## Coming from undici-cache-redis
 
-```javascript
-import { Cluster, Redis } from 'iovalkey'
-import { ValkeyCacheStore } from 'undici-cache-valkey'
-
-// Use an existing client. close() does not quit it.
-const store = new ValkeyCacheStore({
-  client: new Redis({ host: 'localhost', port: 6379 }),
-  keyPrefix: 'my-app:'
-})
-
-// Valkey/Redis Cluster, discovered from a single endpoint
-const clusterStore = new ValkeyCacheStore({
-  clusterUrl: 'clustercfg.my-cache.xxxxxx.use1.cache.amazonaws.com:6379',
-  clusterOptions: { scaleReads: 'master' },
-  keyPrefix: 'my-app:'
-})
-
-// ...or from startup nodes, or an existing Cluster client
-const startupNodesStore = new ValkeyCacheStore({ startupNodes: [{ host: '127.0.0.1', port: 7000 }] })
-const externalClusterStore = new ValkeyCacheStore({ client: new Cluster([{ host: '127.0.0.1', port: 7000 }]) })
-```
-
-Client-side tracking is disabled in cluster mode, because tracking invalidations are delivered per node. With a standalone `client`, tracking is enabled on that connection, so pass `tracking: false` if the client is shared with code that should not be tracked.
-
-`npm run test:cluster` runs the store against the local three-node cluster started by `npm run valkey`.
-
-For AWS ElastiCache with cluster mode enabled, pass the configuration endpoint as `clusterUrl`. Use a `rediss://` URL or `clientOpts.tls` when in-transit encryption is enabled:
-
-```javascript
-const store = new ValkeyCacheStore({
-  clusterUrl: 'rediss://clustercfg.my-cache.xxxxxx.use1.cache.amazonaws.com:6379',
-  keyPrefix: 'my-service:cache:',
-  clientOpts: {
-    username: 'default',
-    password: process.env.ELASTICACHE_AUTH_TOKEN,
-    tls: {}
-  }
-})
-```
-
-### Migration Notes
-
-Entries written by previous versions are not indexed, so lookups don't find them. Flush the cache when upgrading, or let the old entries expire.
-
-Index keys written by `undici-cache-valkey` 1.x (`cache:v2:*`) are no longer used. On servers without hash field expiration they never expire, so remove them after upgrading:
-
-```sh
-valkey-cli --scan --pattern '*cache:v2:*' | xargs -r valkey-cli unlink
-```
-
-## Cache Invalidation Flow
-
-The following diagram illustrates how cache invalidation works across different scenarios:
-
-```mermaid
-flowchart TD
-    A[Cache Invalidation Request] --> B{Invalidation Type}
-    
-    B -->|Delete by Key| C[delete key]
-    B -->|Delete by Tags| D[deleteTags tags]
-    B -->|Automatic Cleanup| E[Redis Expiration Events]
-    
-    C --> F[Find Metadata Keys]
-    F --> G[Get Metadata from Redis]
-    G --> H[Extract Associated Keys]
-    H --> I[Delete Redis Keys]
-    I --> JJ[Redis/Valkey Key Deleted]
-    JJ --> J[Update Tracking Cache]
-    J --> K[Clean up Tags]
-    K --> L[Complete]
-    
-    D --> M[Scan for Tag Patterns]
-    M --> N[Find Matching Tag Keys]
-    N --> O[Get Metadata References]
-    O --> P[Delete Tag Keys]
-    P --> PP[Redis/Valkey Keys Deleted]
-    PP --> Q[Delete Referenced Entries]
-    Q --> R[Update Tracking Cache]
-    R --> S[Complete]
-    
-    E --> T[Redis Keyspace Event]
-    T --> U{Event Type}
-    U -->|expired| V[Entry Expiration]
-    U -->|del| W[Manual Deletion]
-    
-    V --> X[Parse Key Type]
-    X --> Y{Key Type}
-    Y -->|metadata| Z[Emit delete-entry Event]
-    Y -->|cache-tags| AA[Parse Tags from Key]
-    AA --> BB[Global Tag Cleanup]
-    BB --> CC[Delete Tag Entries]
-    CC --> DD[Complete]
-    
-    W --> X
-    Z --> DD
-    
-    %% Client-side tracking invalidation triggered by Redis updates
-    JJ --> EE[Redis Client Tracking Detects Change]
-    PP --> EE
-    EE --> FF[__redis__:invalidate Event]
-    FF --> GG[Parse Metadata Key]
-    GG --> HH[Remove from Tracking Cache]
-    HH --> II[Tracking Complete]
-    
-    %% Styling
-    classDef primary fill:#e1f5fe
-    classDef process fill:#f3e5f5
-    classDef decision fill:#fff3e0
-    classDef complete fill:#e8f5e8
-    classDef redis fill:#ffebee
-    
-    class A,C,D,E primary
-    class F,G,H,I,J,K,M,N,O,P,Q,R,T,V,W,X,AA,BB,CC,FF,GG,HH process
-    class B,U,Y decision
-    class L,S,DD,II complete
-    class JJ,PP,EE redis
-```
-
-### Invalidation Methods
-
-1. **Direct Key Deletion**: Targets specific cache entries by URL pattern
-2. **Tag-based Deletion**: Removes all entries associated with given cache tags
-3. **Automatic Expiration**: Handles Redis TTL expiration and manual deletions
-4. **Client-side Tracking**: Maintains local cache consistency via Redis invalidation notifications
-
-## Performance Considerations
-
-1. **Client-side Tracking**: Enabled by default, serves repeated lookups from memory, including misses for URLs with nothing cached, and is invalidated by the server
-2. **Indexed Lookups**: A lookup is two commands on one slot, independent of the database size
-3. **Pipeline Operations**: Commands are auto-pipelined
-4. **Binary Data**: Efficiently handles binary responses with base64 encoding
-5. **Memory Management**: Configurable size limits prevent memory exhaustion
-
-## API Reference
-
-### ValkeyCacheStore
-
-#### Methods
-
-- `get(key: CacheKey): Promise<GetResult | undefined>` - Retrieve cached response
-- `createWriteStream(key: CacheKey, value: CachedResponse): Writable | undefined` - Create a write stream for cacheable responses
-- `delete(key: CacheKey): Promise<void>` - Delete cache entries by key pattern
-- `deleteKeys(keys: CacheKey[]): Promise<void>` - Delete multiple cache entries
-- `deleteTags(tags: string[]): Promise<void>` - Delete entries by cache tags
-- `close(): Promise<void>` - Close Redis connections
-
-#### Events
-
-- `write` - Emitted when a cache entry is written
-
-### ValkeyCacheManager
-
-#### Methods
-
-- `streamEntries(callback, keyPrefix): Promise<void>` - Stream all cache entries
-- `subscribe(): Promise<void>` - Subscribe to cache events
-- `getResponseById(id, keyPrefix): Promise<string | null>` - Get response body by ID
-- `getDependentEntries(id, keyPrefix): Promise<CacheEntry[]>` - Get entries sharing cache tags
-- `deleteIds(ids, keyPrefix): Promise<void>` - Delete entries by IDs
-- `close(): Promise<void>` - Close connections
-
-#### Events
-
-- `add-entry` - Emitted when a cache entry is added
-- `delete-entry` - Emitted when a cache entry is deleted
-- `error` - Emitted on errors
-
-## Troubleshooting
-
-### Common Issues
-
-**Connection Errors**
-```javascript
-// Ensure Redis is running and accessible
-const store = new ValkeyCacheStore({
-  clientOpts: {
-    host: 'localhost',
-    port: 6379,
-    connectTimeout: 10000,
-    retryDelayOnFailover: 100
-  }
-})
-```
-
-**Memory Issues**
-```javascript
-// Limit cache size to prevent memory exhaustion
-const store = new ValkeyCacheStore({
-  maxEntrySize: 1024 * 1024, // 1MB per entry
-  maxSize: 100 * 1024 * 1024, // 100MB total
-  maxCount: 10000 // Max 10k entries
-})
-```
-
-**Managed Redis Issues**
-```javascript
-// For AWS ElastiCache or similar services
-const manager = new ValkeyCacheManager({
-  clientConfigKeyspaceEventNotify: false,
-  clientOpts: {
-    host: 'your-cluster.cache.amazonaws.com',
-    port: 6379,
-    family: 4, // Force IPv4
-    enableReadyCheck: false
-  }
-})
-```
+- `RedisCacheStore` is `ValkeyCacheStore`. `RedisCacheManager` is `ValkeyCacheManager`.
+- The keys are different. Responses stored by undici-cache-redis are not found, and expire on their own.
+- Redis is not supported. Valkey 8 and older are not supported.
+- `CacheKey.id` is gone. The id of an entry is derived from its URL, method and `Vary` values.
+- `ValkeyCacheManager.subscribe()` and its `add-entry` and `delete-entry` events are gone. They needed one key per entry.
+- The manager no longer deletes by tag across key prefixes, and `getDependentEntries()` only returns entries of the given prefix.
 
 ## Requirements
 
-- Node.js >= 20
-- Redis >= 7.0 or Valkey >= 7.2, with `EVAL` allowed (used to drop expired variants safely)
-- Undici >= 7.0
+- Node.js 20 or later
+- Valkey 9.0 or later, with scripts (`EVALSHA`) allowed
+- Undici 7 or later
+
+## Development
+
+```bash
+npm run valkey        # Valkey 9 and a 3-node cluster, with Docker
+npm test
+npm run test:cluster
+npm run test:typescript
+npm run lint
+```
+
+`node benchmarks/pods.js` measures the store alone, with several processes that share one server. See [benchmarks/README.md](./benchmarks/README.md).
 
 ## License
 
-Licensed under the Apache License, Version 2.0 (the "License");
-you may not use this file except in compliance with the License.
-You may obtain a copy of the License at
-
-    http://www.apache.org/licenses/LICENSE-2.0
-
-Unless required by applicable law or agreed to in writing, software
-distributed under the License is distributed on an "AS IS" BASIS,
-WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-See the License for the specific language governing permissions and
-limitations under the License.
-
-## Benchmarking
-
-This project includes comprehensive benchmarks to measure performance improvements with different caching strategies.
-
-### Quick Benchmark
-```bash
-# Automated benchmark with all prerequisites checked
-./run-benchmarks.sh
-
-# Or run manually
-npm run bench
-```
-
-The benchmarks test a realistic proxy server architecture:
-- **Server Foo (Proxy)**: Uses Undici with different cache configurations  
-- **Server Bar (Backend)**: API server with simulated latency
-- **Autocannon**: Load testing tool measuring performance
-
-Expected results show **10-15x performance improvement** with caching enabled.
-
-For detailed benchmarking instructions, see [benchmarks/README.md](./benchmarks/README.md).
-
-To measure the store alone, against a database that also holds unrelated keys, with one or several processes sharing the same hot URLs like the replicas of a deployment:
-
-```bash
-node benchmarks/pods.js --pods 1 --concurrency 64 [--tracking off]
-node benchmarks/pods.js --pods 4 --ratios 0.2,0.45,0.75,0.95
-```
-
-## Contributing
-
-This project is part of the Platformatic ecosystem. For contributing guidelines, please refer to the main [Platformatic repository](https://github.com/platformatic/platformatic).
-
-## Related Projects
-
-- [Undici](https://github.com/nodejs/undici) - HTTP/1.1 client for Node.js
-- [iovalkey](https://github.com/valkey-io/iovalkey) - High-performance Valkey client
-- [Platformatic](https://github.com/platformatic/platformatic) - Enterprise-Ready Node.js
+Apache-2.0. See [LICENSE](./LICENSE) and [NOTICE](./NOTICE).

@@ -17,7 +17,7 @@ export interface ValkeyCacheStoreOpts {
 
   /**
    * Single Valkey Cluster endpoint. This can be an AWS ElastiCache
-   * configuration endpoint host or a valkey:// / valkeys:// URL.
+   * configuration endpoint host or a redis:// / rediss:// URL.
    */
   clusterUrl?: string
 

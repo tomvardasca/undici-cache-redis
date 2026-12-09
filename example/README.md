@@ -1,13 +1,13 @@
-# Undici Redis Cache Example
+# Undici Valkey Cache Example
 
-This example demonstrates a production-ready implementation of `undici-cache-valkey`, showcasing HTTP response caching with Redis/Valkey backend.
+This example demonstrates a production-ready implementation of `undici-cache-valkey`, showcasing HTTP response caching with Valkey backend.
 
 ## Features Demonstrated
 
 - **HTTP Response Caching**: Automatic caching of GET requests
 - **Cache Tags**: Tag-based cache invalidation for related resources
 - **Performance Tracking**: Real-time monitoring of cache hits/misses and latency improvements
-- **Client-Side Tracking**: Redis client-side caching for reduced round trips
+- **Client-Side Tracking**: Valkey client-side caching for reduced round trips
 - **Cache Management**: Administrative operations for cache inspection and invalidation
 - **Error Handling**: Robust error handling and logging
 
@@ -15,7 +15,7 @@ This example demonstrates a production-ready implementation of `undici-cache-val
 
 ```
 ┌─────────────┐     HTTP      ┌─────────────┐     Cache      ┌─────────────┐
-│   Client    │ ──────────▶   │   Undici    │ ◀────────────▶ │    Redis    │
+│   Client    │ ──────────▶   │   Undici    │ ◀────────────▶ │    Valkey    │
 │ Application │               │ + Cache     │                 │   (Valkey)  │
 └─────────────┘               │ Interceptor │                 └─────────────┘
                               └─────────────┘
@@ -30,7 +30,7 @@ This example demonstrates a production-ready implementation of `undici-cache-val
 ## Prerequisites
 
 - Node.js >= 18.0.0
-- Redis/Valkey running locally (default port 6379)
+- Valkey running locally (default port 6379)
 
 ## Setup
 
@@ -39,10 +39,10 @@ This example demonstrates a production-ready implementation of `undici-cache-val
 npm install
 ```
 
-2. Ensure Redis/Valkey is running:
+2. Ensure Valkey is running:
 ```bash
-# If you have Redis/Valkey installed locally:
-redis-server
+# If you have Valkey installed locally:
+valkey-server
 
 # Or using the project's Docker setup from root directory:
 npm run valkey
@@ -95,7 +95,7 @@ node cache-manager-example.js
 The client makes several API requests that are not yet cached. You'll see higher latencies as requests go to the origin server.
 
 ### 2. Cached Responses (Cache Hits)
-Subsequent identical requests are served from Redis cache, showing dramatic latency improvements (often 10-100x faster).
+Subsequent identical requests are served from Valkey cache, showing dramatic latency improvements (often 10-100x faster).
 
 ### 3. Cache Tag Invalidation
 Demonstrates bulk cache invalidation using tags. When invalidating the "products" tag, all product-related cache entries are removed.
@@ -155,7 +155,7 @@ You can extend this example by:
 
 1. Adding authentication and per-user caching
 2. Implementing cache warming strategies
-3. Adding Redis Cluster support for high availability
+3. Adding Valkey Cluster support for high availability
 4. Implementing cache stampede protection
 5. Adding metrics export (Prometheus, etc.)
 6. Implementing partial cache invalidation patterns
@@ -164,8 +164,8 @@ You can extend this example by:
 
 If you encounter issues:
 
-1. Ensure Redis is running: `redis-cli ping` (should return PONG)
-2. Check Redis connectivity: `redis-cli -h localhost -p 6379 ping`
+1. Ensure Valkey is running: `valkey-cli ping` (should return PONG)
+2. Check Valkey connectivity: `valkey-cli -h localhost -p 6379 ping`
 3. Verify server is running on port 3000
 4. Check logs for error messages
 5. Ensure you're using Node.js >= 18.0.0
@@ -175,7 +175,7 @@ If you encounter issues:
 Typical performance improvements you should see:
 
 - **First request**: 100-500ms (origin server latency)
-- **Cached request**: 1-5ms (Redis lookup only)
+- **Cached request**: 1-5ms (Valkey lookup only)
 - **Speed improvement**: 20-100x faster
 - **Cache hit rate**: 80-90% in typical usage
 
