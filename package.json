@@ -13,6 +13,7 @@
     "test": "node --test --test-concurrency=1 ./test/*.test.js",
     "test:cluster": "node --test --test-concurrency=1 ./test/cluster/*.test.js",
     "test:typescript": "tsd --files test/ && tsc ./index.d.ts --noEmit",
+    "test:mutation": "stryker run",
     "example:server": "node example/server.js",
     "example:client": "node example/client.js",
     "example:advanced": "node example/advanced-client.js",
@@ -42,6 +43,8 @@
     "lru_map": "^0.4.1"
   },
   "devDependencies": {
+    "@stryker-mutator/core": "^10.1.1",
+    "@stryker-mutator/tap-runner": "^10.1.1",
     "@types/node": "^24.0.0",
     "atomic-sleep": "^1.0.0",
     "autocannon": "^8.0.0",

@@ -1,0 +1,25 @@
+{
+  "$schema": "./node_modules/@stryker-mutator/core/schema/stryker-schema.json",
+  "testRunner": "tap",
+  "mutate": ["lib/**/*.js"],
+  "coverageAnalysis": "off",
+  "concurrency": 1,
+  "reporters": ["clear-text", "progress", "json"],
+  "tap": {
+    "nodeArgs": ["--test-reporter=tap", "-r", "{{hookFile}}", "{{testFile}}"],
+    "testFiles": [
+      "test/tracking-cache.test.js",
+      "test/valkey-cache-store.test.js",
+      "test/cluster/cluster.test.js",
+      "test/get-dependent-entries.test.js",
+      "test/stream-entries.test.js",
+      "test/cache-manager.test.js",
+      "test/multi-process.test.js",
+      "test/proxy-server.test.js",
+      "test/example-server.test.js",
+      "test/interceptor.test.js",
+      "test/stale.test.js",
+      "test/properties.test.js"
+    ]
+  }
+}

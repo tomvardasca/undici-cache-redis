@@ -46,6 +46,9 @@ npm run test:cluster
 
 # Run TypeScript type checking
 npm run test:typescript
+
+# Run mutation testing on lib/ (Stryker, about 90 minutes with one worker)
+npm run test:mutation
 ```
 
 ### Benchmarking
