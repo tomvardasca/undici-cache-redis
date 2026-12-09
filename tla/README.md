@@ -7,7 +7,7 @@ cargo install tla-checker --version 0.24.11 --locked   # the `tla` binary, writt
 npm run test:tla
 ```
 
-`check.ts` runs 27 checks in about 4 minutes. 10 run a model as the code is, and must pass. 17 switch on one mistake, and must break the property named in the table. A property that no mistake can break proves nothing, so each one has a mistake that breaks it.
+`check.ts` runs 30 checks in about 3 minutes. 10 run a model as the code is, and must pass. 20 switch on one mistake, and must break the property named in the table. A property that no mistake can break proves nothing, so each one has a mistake that breaks it.
 
 ## What is checked
 
@@ -25,12 +25,14 @@ npm run test:tla
 | `Lookup` | `ucvSetEntry` and `findEntry()` of `lib/entries.ts`, `get()` of the store | `NamesComplete` | `names` lists the Vary header names of every live variant. |
 | | | `LookupsAreRight` | A lookup during which nothing changed returns the most specific live variant of its request. |
 | | | `MemoryIsRight` | A variant in memory is the most specific one for every request it matches. A remembered miss means the URL has nothing. |
+| | | `KnownIsBounded` | The store remembers a bounded number of name sets, plus one while a lookup waits for its second reply. |
 
 ## Mistakes the models catch
 
 | Model | `Bug` | Breaks |
 | --- | --- | --- |
 | `Versions` | `resetKeepsVersions`: emptying the map does not change the versions | `VersionChanges` |
+| | `mapKeepsGrowing`: the map is never emptied | `MapIsBounded` |
 | `Tags` | `entryBeforeTags`: a Cluster write stores the entry before its tags | `TagCoversEntry` |
 | | `tagExpiryShrinks`: a write can shorten the life of a tag field | `TagCoversEntry` |
 | | `purgeRemovesTagFields`: a purge removes the tag fields it read | `TagCoversEntry` |
@@ -38,6 +40,7 @@ npm run test:tla
 | `Tracking` | `keepsOwnWrite`: a write does not invalidate the store's own memory | `ReadYourWrites` |
 | | `remembersStaleLookup`: a lookup ignores the version check | `Coherent` |
 | | `trustsCancelledSetup`: a reply of an old subscriber enables tracking | `ReadyMeansTracking` |
+| | `disableKeepsMemory`: a dropped connection stops tracking and keeps memory | `CacheOnlyWhenReady` |
 | | `keepsCacheOnMainClose`, `keepsCacheOnSubClose`: a dropped connection leaves memory in use | `ReadyMeansTracking` |
 | | `resendsSubscribe`: the `SUBSCRIBE` of a dead subscriber is sent again on the next | `ReadyMeansTracking` |
 | | `sendsAfterQuit`: a command is sent after `close()` | `NothingAfterQuit` |
@@ -45,6 +48,7 @@ npm run test:tla
 | `Lookup` | `expiredWriteResetsNames`: a write that is already expired rewrites `names` | `NamesComplete` |
 | | `remembersLessSpecific`: memory keeps an entry that a more specific one can override | `MemoryIsRight` |
 | | `sharesKnownNames`: a lookup reads its candidates after the reply, when other lookups changed them | `LookupsAreRight` |
+| | `neverForgetsNames`: the remembered name sets are never trimmed | `KnownIsBounded` |
 
 ## Bounds
 
@@ -56,8 +60,8 @@ The checks are exhaustive inside these bounds, and say nothing outside them. The
 | `Tags`, standalone | 2 tags, 2 writers, clock 0 to 3 | 18,336 |
 | `Tags`, Cluster | 2 tags, 1 writer, clock 0 to 2 | 118,215 |
 | `Tags`, Cluster | 1 tag, 2 writers, clock 0 to 2 | 18,599 |
-| `Tracking` | 3 writes, 2 connection deaths, 3 commands in flight | 360,356 |
-| `Tracking`, liveness | 1 write, 2 connection deaths, 1 command in flight | 3,814 |
+| `Tracking` | 3 writes, 2 connection deaths, 3 commands in flight | 364,857 |
+| `Tracking`, liveness | 1 write, 2 connection deaths, 1 command in flight | 3,834 |
 | `Lookup` | 3 variants, 2 request values, 1 lookup, 1 or 2 remembered name sets | 1,582 and 1,709 |
 | `Lookup` | 2 variants, 1 request value, 2 lookups, 1 or 2 remembered name sets | 56,826 and 24,870 |
 
@@ -65,7 +69,7 @@ The checks are exhaustive inside these bounds, and say nothing outside them. The
 
 - A script runs alone on the server, and a command of a connection runs after the earlier ones of that connection.
 - The server sends one invalidation for a tracked key that changes, to the connection `CLIENT TRACKING` redirects to. A field that expires sends none.
-- Clocks agree. Entries carry `deleteAt` and the store compares it with its own clock.
+- Clocks agree. Entries carry `deleteAt` and the store compares it with its own clock. On a Cluster a tag and its entry expire by the clocks of two nodes: if the tag's node runs ahead, a purge misses the entry for that long at the end of its life.
 - One URL, one method and one entry id are enough: URLs only share the bounded version map (`Versions`), and entries only meet through the tag fields of their own id.
 - `Lookup` treats tracking as ideal. `Tracking` checks how the store gets there.
 - `HLEN` may count fields that expired and were not removed yet. `Lookup` checks both cases.

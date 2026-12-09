@@ -166,7 +166,7 @@ Finishes(i, cand, knownNow) ==
       mostSpecific == best /= "none" /\ Count(best) >= mostNames
       touched == IF best = "none" THEN knownNow ELSE Append(Without(knownNow, best), best)
   IN
-  /\ known' = Trim(touched)
+  /\ known' = (IF Bug = "neverForgetsNames" THEN touched ELSE Trim(touched))
   /\ memory' = (IF l.valid /\ result /= "none" /\ (mostSpecific \/ Bug = "remembersLessSpecific")
                 THEN memory \union {result} ELSE memory)
   /\ lookupOk' = (lookupOk /\ (l.stable => result = Best(l.r)))
@@ -228,5 +228,7 @@ MemoryIsRight ==
   /\ \A f \in memory, r \in Requests : Matches(f, r) => f = Best(r)
   /\ miss => (live = {} /\ memory = {})
 
-KnownIsBounded == Len(known) <= MaxKnown + 1
+\* A lookup that waits for its second reply can hold one more
+KnownIsBounded ==
+  (\A i \in Lookups : lookup[i].pc \notin {"sentMore", "replyMore"}) => Len(known) <= MaxKnown
 ====

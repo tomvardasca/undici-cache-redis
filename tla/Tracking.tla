@@ -200,7 +200,7 @@ MainCloses ==
   /\ main = "dead"
   /\ main' = "closed"
   /\ ready' = (IF Bug = "keepsCacheOnMainClose" THEN ready ELSE FALSE)
-  /\ cache' = (IF Bug = "keepsCacheOnMainClose" THEN cache ELSE -1)
+  /\ cache' = (IF Bug \in {"keepsCacheOnMainClose", "disableKeepsMemory"} THEN cache ELSE -1)
   /\ cmds' = Resend(IF Bug = "keepsCacheOnMainClose" THEN cmds ELSE Cancel(cmds))
   /\ UNCHANGED <<value, srvTracking, srvTracked, sub, subId, pendingInv, kills,
                  subscriberId, handshake, staleHandshake, acked, closed>>
@@ -209,7 +209,6 @@ MainCloses ==
 \* then the redirect is set up again if the subscriber is known
 MainConnects ==
   /\ main = "closed"
-  /\ ~HasQuit
   /\ main' = "up"
   /\ cmds' = (IF subscriberId /= 0 /\ (~closed \/ Bug = "sendsAfterQuit") /\ Bug /= "forgetsRedirectOnReconnect"
               THEN Append(cmds, Cmd("track", subscriberId, TRUE)) ELSE cmds)
@@ -234,7 +233,7 @@ SubCloses ==
   /\ handshake' = FALSE
   /\ staleHandshake' = (IF Bug = "resendsSubscribe" /\ handshake THEN subId ELSE staleHandshake)
   /\ ready' = (IF Bug = "keepsCacheOnSubClose" THEN ready ELSE FALSE)
-  /\ cache' = (IF Bug = "keepsCacheOnSubClose" THEN cache ELSE -1)
+  /\ cache' = (IF Bug \in {"keepsCacheOnSubClose", "disableKeepsMemory"} THEN cache ELSE -1)
   /\ cmds' = (IF Bug = "keepsCacheOnSubClose" THEN cmds ELSE Cancel(cmds))
   /\ UNCHANGED <<value, srvTracking, srvTracked, main, subId, pendingInv, kills, acked, closed>>
 

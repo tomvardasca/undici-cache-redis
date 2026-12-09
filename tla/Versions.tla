@@ -59,7 +59,7 @@ Finish ==
 
 \* deleteGroup()
 DeleteGroup(g) ==
-  LET full == Cardinality(InMap) >= MaxEntries
+  LET full == Cardinality(InMap) >= MaxEntries /\ Bug /= "mapKeepsGrowing"
       last == invalidations + (IF full THEN 2 ELSE 1)
   IN
   /\ last <= MaxSteps

@@ -18,6 +18,7 @@ const liveness = '--config Tracking.live.cfg --check-liveness'
 const checks: Check[] = [
   ['Versions', ''],
   ['Versions', bug('resetKeepsVersions'), 'VersionChanges'],
+  ['Versions', bug('mapKeepsGrowing'), 'MapIsBounded'],
 
   ['Tags', ''],
   ['Tags', '-c Cluster=TRUE -c Writers={"w1"} -c MaxTime=2'],
@@ -33,6 +34,7 @@ const checks: Check[] = [
   ['Tracking', bug('keepsOwnWrite'), 'ReadYourWrites'],
   ['Tracking', bug('remembersStaleLookup'), 'Coherent'],
   ['Tracking', bug('trustsCancelledSetup'), 'ReadyMeansTracking'],
+  ['Tracking', bug('disableKeepsMemory'), 'CacheOnlyWhenReady'],
   ['Tracking', bug('keepsCacheOnMainClose'), 'ReadyMeansTracking'],
   ['Tracking', bug('keepsCacheOnSubClose'), 'ReadyMeansTracking'],
   ['Tracking', bug('resendsSubscribe'), 'ReadyMeansTracking'],
@@ -45,6 +47,7 @@ const checks: Check[] = [
   ['Lookup', '-c Lookups={1,2} -c Requests={1}'],
   ['Lookup', bug('expiredWriteResetsNames'), 'NamesComplete'],
   ['Lookup', bug('remembersLessSpecific'), 'MemoryIsRight'],
+  ['Lookup', bug('neverForgetsNames'), 'KnownIsBounded'],
   ['Lookup', `${twoLookups} ${bug('sharesKnownNames')}`, 'LookupsAreRight']
 ]
 
