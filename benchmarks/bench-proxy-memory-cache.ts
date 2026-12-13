@@ -1,19 +1,7 @@
 import { runProxyBenchmark } from './benchmark-utils.ts'
 
-async function benchmarkProxyMemoryCache () {
-  const result = await runProxyBenchmark({
-    cacheType: 'memory',
-    proxyPort: 3002,
-    scenarioName: 'Memory Cache',
-    needsWarmup: true,
-    needsCacheCleanup: false
-  })
-
-  return result
+export default function run () {
+  return runProxyBenchmark('memory', 3002, 'Undici memory')
 }
 
-if (import.meta.main) {
-  benchmarkProxyMemoryCache().catch(console.error)
-}
-
-export default benchmarkProxyMemoryCache
+if (import.meta.main) await run()

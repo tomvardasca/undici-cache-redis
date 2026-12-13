@@ -1,154 +1,59 @@
 import autocannon from 'autocannon'
-import { spawn } from 'child_process'
-import { ValkeyCacheStore } from '../index.ts'
+import { fork } from 'node:child_process'
+import { once } from 'node:events'
 
-const BACKEND_URL = 'http://localhost:3000'
-const DEFAULT_REQUESTS: autocannon.Request[] = [
-  { method: 'GET', path: '/api/products' },
-  { method: 'GET', path: '/api/products/category/electronics' },
-  { method: 'GET', path: '/api/stats' }
+const paths = [
+  '/api/products',
+  '/api/products/category/electronics',
+  '/api/stats',
+  ...Array.from({ length: 500 }, (_, i) => `/api/products/${i + 1}`)
 ]
 
-const KEYS_TO_DELETE = [
-  { origin: BACKEND_URL, method: 'GET', path: '/api/products' },
-  { origin: BACKEND_URL, method: 'GET', path: '/api/products/category/electronics' },
-  { origin: BACKEND_URL, method: 'GET', path: '/api/stats' }
-]
-
-for (let i = 1; i <= 500; i++) {
-  DEFAULT_REQUESTS.push({ method: 'GET', path: `/api/products/${i}` })
-  KEYS_TO_DELETE.push({ origin: BACKEND_URL, method: 'GET', path: `/api/products/${i}` })
+export async function withServer<T> (script: string, env: NodeJS.ProcessEnv, run: () => Promise<T>): Promise<T> {
+  const child = fork(script, { env: { ...process.env, ...env } })
+  const exited = once(child, 'exit')
+  const stop = () => child.kill()
+  process.once('exit', stop)
+  try {
+    return await Promise.race([
+      exited.then(([code]) => { throw new Error(`${script} exited early (${code})`) }),
+      once(child, 'message', { signal: AbortSignal.timeout(30000) }).then(run)
+    ])
+  } finally {
+    process.off('exit', stop)
+    child.kill()
+    await exited
+  }
 }
 
-async function waitForServer (url: string, maxAttempts = 30) {
-  for (let i = 0; i < maxAttempts; i++) {
-    try {
-      const response = await fetch(`${url}/health`)
-      if (response.ok) {
-        return true
+export async function runProxyBenchmark (cacheType: string, port: number, scenario: string) {
+  const url = `http://localhost:${port}`
+  const env = { CACHE_TYPE: cacheType, PROXY_PORT: String(port), BACKEND_URL: 'http://localhost:3000' }
+  return withServer('benchmarks/proxy-server.ts', env, async () => {
+    if (cacheType !== 'none') {
+      for (const path of paths) {
+        const response = await fetch(url + path)
+        if (!response.ok) throw new Error(`Warmup failed: ${path} returned ${response.status}`)
+        await response.arrayBuffer()
       }
-    } catch (err) {
-      // Server not ready yet
-    }
-    await new Promise(resolve => setTimeout(resolve, 1000))
-  }
-  throw new Error(`Server failed to start at ${url}`)
-}
-
-async function clearRedisCache () {
-  try {
-    const redisCacheStore = new ValkeyCacheStore({
-      clientOpts: {
-        host: 'localhost',
-        port: 6379
-      }
-    })
-
-    await redisCacheStore.deleteKeys(KEYS_TO_DELETE)
-
-    await redisCacheStore.close()
-  } catch (err) {
-    // Ignore errors - cache might not exist
-  }
-}
-
-async function warmupCache (proxyUrl: string) {
-  try {
-    // Use fetch to warm up through the proxy which should use the same cache
-    for (const request of DEFAULT_REQUESTS) {
-      const response = await fetch(`${proxyUrl}${request.path}`, {
-        method: request.method
-      })
-      await response.text() // Consume response
-    }
-    // Let cache settle
-    await new Promise(resolve => setTimeout(resolve, 1000))
-  } catch (err) {
-    console.error('Warmup error:', (err as Error).message)
-  }
-}
-
-function formatResults (result: autocannon.Result, scenarioName: string) {
-  return `
-Results (${scenarioName}):
-  Requests/sec: ${result.requests.average}
-  Latency (avg): ${result.latency.average}ms
-  Latency (p95): ${result.latency.p97_5 || 'N/A'}ms
-  Latency (p99): ${result.latency.p99 || 'N/A'}ms
-  Total requests: ${result.requests.total}
-  Total duration: ${result.duration}s
-  `
-}
-
-async function runProxyBenchmark ({
-  cacheType = 'none',
-  proxyPort = 3001,
-  scenarioName = 'Proxy',
-  needsWarmup = false,
-  needsCacheCleanup = false
-} = {}) {
-  const proxyUrl = `http://localhost:${proxyPort}`
-
-  console.log(`🔥 Benchmarking: Proxy Server FOO -> Backend B (${scenarioName})`)
-  console.log('='.repeat(50))
-
-  // Clear Redis cache if needed
-  if (needsCacheCleanup) {
-    await clearRedisCache()
-  }
-
-  // Start proxy server
-  const proxy = spawn('node', ['benchmarks/proxy-server.ts'], {
-    env: {
-      ...process.env,
-      CACHE_TYPE: cacheType,
-      PROXY_PORT: String(proxyPort),
-      BACKEND_URL
-    },
-    cwd: process.cwd(),
-    stdio: ['ignore', 'inherit', 'pipe'] // Show stdout for cache debugging
-  })
-
-  // Log proxy errors for debugging
-  proxy.stderr.on('data', (data) => {
-    console.error(`Proxy server error: ${data}`)
-  })
-
-  try {
-    // Wait for proxy to be ready
-    await waitForServer(proxyUrl)
-
-    // Warm up cache if needed
-    if (needsWarmup) {
-      console.log('Warming up cache...')
-      await warmupCache(proxyUrl)
-      console.log('Running benchmark with warmed cache...')
+      const probe = await fetch(url + paths[0])
+      await probe.arrayBuffer()
+      if (probe.headers.get('x-proxy-cache') !== 'HIT') throw new Error('Cache warmup missed')
     }
 
-    // Run benchmark
     const result = await autocannon({
-      url: proxyUrl,
+      url,
       connections: 10,
       pipelining: 1,
       duration: 30,
-      requests: DEFAULT_REQUESTS
+      requests: paths.map(path => ({ method: 'GET', path }))
     })
-
-    console.log(formatResults(result, scenarioName))
-    return result
-  } finally {
-    // Stop proxy server
-    proxy.kill()
-    await new Promise(resolve => setTimeout(resolve, 1000))
-  }
-}
-
-export {
-  runProxyBenchmark,
-  waitForServer,
-  clearRedisCache,
-  warmupCache,
-  formatResults,
-  DEFAULT_REQUESTS,
-  BACKEND_URL
+    if (result.errors || result.non2xx || !result.requests.total) {
+      throw new Error(`${scenario}: ${result.errors} connection errors, ${result.non2xx} non-2xx responses`)
+    }
+    const { average, p99 } = result.latency
+    const row = { scenario, reqPerSec: result.requests.average, avgMs: average, 'p97.5Ms': result.latency.p97_5, p99Ms: p99, requests: result.requests.total }
+    console.log(row)
+    return row
+  })
 }

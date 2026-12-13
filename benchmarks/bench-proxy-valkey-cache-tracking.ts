@@ -1,19 +1,7 @@
 import { runProxyBenchmark } from './benchmark-utils.ts'
 
-async function benchmarkProxyRedisTrackingCache () {
-  const result = await runProxyBenchmark({
-    cacheType: 'redis-tracking',
-    proxyPort: 3003,
-    scenarioName: 'Redis Cache + Tracking Cache',
-    needsWarmup: true,
-    needsCacheCleanup: true
-  })
-
-  return result
+export default function run () {
+  return runProxyBenchmark('tracking', 3003, 'Valkey with tracking')
 }
 
-if (import.meta.main) {
-  benchmarkProxyRedisTrackingCache().catch(console.error)
-}
-
-export default benchmarkProxyRedisTrackingCache
+if (import.meta.main) await run()

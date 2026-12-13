@@ -196,6 +196,7 @@ const start = async () => {
     console.log(`Starting backend server on port ${PORT}...`)
     await app.listen({ port: PORT, host: '0.0.0.0' })
     console.log(`Backend server listening on http://0.0.0.0:${PORT}`)
+    process.send?.('ready')
   } catch (err) {
     console.error('Backend server startup error:', err)
     process.exit(1)

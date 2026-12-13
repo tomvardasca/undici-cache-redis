@@ -1,19 +1,7 @@
 import { runProxyBenchmark } from './benchmark-utils.ts'
 
-async function benchmarkProxyNoCache () {
-  const result = await runProxyBenchmark({
-    cacheType: 'none',
-    proxyPort: 3001,
-    scenarioName: 'No Cache',
-    needsWarmup: false,
-    needsCacheCleanup: false
-  })
-
-  return result
+export default function run () {
+  return runProxyBenchmark('none', 3001, 'No cache')
 }
 
-if (import.meta.main) {
-  benchmarkProxyNoCache().catch(console.error)
-}
-
-export default benchmarkProxyNoCache
+if (import.meta.main) await run()

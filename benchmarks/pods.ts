@@ -2,7 +2,7 @@
 // tracking cache, share one server and the same hot URLs, like the replicas
 // of a deployment. Prints one JSON line per workload and hit ratio.
 //
-//   node benchmarks/pods.ts [--host localhost] [--pods 4] [--concurrency 16]
+//   node benchmarks/pods.ts --allow-flush [--host localhost] [--pods 4] [--concurrency 16]
 //     [--duration 4] [--noise 100000] [--ratios 0.2,0.45,0.75,0.95]
 //     [--workloads longtail,refresh,uncacheable] [--tracking on|off] [--lib path/to/another/version/index.js]
 //     [--variants 1] [--body 2048]
@@ -39,6 +39,7 @@ interface PodResult {
 
 const { values: args } = parseArgs({
   options: {
+    'allow-flush': { type: 'boolean', default: false },
     lib: { type: 'string', default: resolve(import.meta.dirname, '../index.ts') },
     host: { type: 'string', default: 'localhost' },
     pods: { type: 'string', default: '4' },
@@ -55,6 +56,22 @@ const { values: args } = parseArgs({
     pod: { type: 'string', default: '0' }
   }
 })
+
+const workloads = args.workloads.split(',')
+const ratios = args.ratios.split(',').map(Number)
+if (!args['allow-flush']) throw new Error('This benchmark erases every database. Pass --allow-flush only for a disposable Valkey server.')
+if (!['on', 'off'].includes(args.tracking) || workloads.some(name => !['longtail', 'refresh', 'uncacheable'].includes(name)) ||
+    ratios.some(r => !(r >= 0 && r <= 1)) || !args.ratios.trim()) throw new Error('Invalid tracking mode, workloads or hit ratios')
+for (const name of ['pods', 'concurrency', 'keys', 'variants', 'noise', 'body'] as const) {
+  const value = Number(args[name])
+  if (!Number.isSafeInteger(value) || value < (name === 'noise' || name === 'body' ? 0 : 1)) throw new Error(`Invalid --${name}`)
+}
+if (!(Number(args.duration) > 0 && Number.isFinite(Number(args.duration)))) throw new Error('Invalid --duration')
+
+function fail (error: Error): never {
+  console.error(error)
+  process.exit(1)
+}
 
 const KEYS = Number(args.keys)
 const VARIANTS = Number(args.variants)
@@ -106,8 +123,9 @@ async function loadStore (): Promise<StoreClass> {
 async function createCountingStore (RedisCacheStore: StoreClass, requestContext: AsyncLocalStorage<{ commands: number }>, counters: { sent: number }) {
   let sent = 0
   const redis = new Redis({ host: args.host, enableAutoPipelining: true })
-  const client = new Proxy(redis, {
+  const counter: ProxyHandler<Redis> = {
     get (target, prop) {
+      if (prop === 'duplicate') return (opts: Parameters<Redis['duplicate']>[0]) => new Proxy(target.duplicate(opts), counter)
       const value = Reflect.get(target, prop)
       if (typeof value !== 'function') return value
       return (...commandArgs: unknown[]) => {
@@ -118,9 +136,10 @@ async function createCountingStore (RedisCacheStore: StoreClass, requestContext:
         return value.apply(target, commandArgs)
       }
     }
-  })
+  }
+  const client = new Proxy(redis, counter)
 
-  const opts = { tracking: args.tracking === 'on', cacheTagsHeader: 'cache-tags', errorCallback: () => {} }
+  const opts = { tracking: args.tracking === 'on', cacheTagsHeader: 'cache-tags', errorCallback: fail }
   // clientOpts too: some versions connect their tracking subscriber with it
   const store = new RedisCacheStore({ ...opts, client, clientOpts: { host: args.host } })
   await store.get(cacheKey('/probe', 0))
@@ -142,6 +161,7 @@ async function worker () {
   await new Promise(resolve => setTimeout(resolve, 300))
   process.send!({ ready: true })
 
+  process.on('disconnect', () => process.exit())
   let fresh = 0
   const workloads: Record<string, (i: number) => Promise<unknown>> = {
     longtail: async () => {
@@ -150,7 +170,7 @@ async function worker () {
     },
     refresh: async () => {
       const n = Math.floor(Math.random() * KEYS)
-      await write(store, `/item/${n}`, n, n % VARIANTS)
+      await write(store, `/item/${n}`, n, Math.floor(Math.random() * VARIANTS))
     },
     uncacheable: async (i) => store.get(cacheKey(`/uncacheable/${i % KEYS}`, i))
   }
@@ -170,12 +190,12 @@ async function worker () {
         if (Math.random() < ratio) {
           const context = { commands: 0 }
           const n = i % KEYS
-          const result = await requestContext.run(context, () => store.get(cacheKey(`/item/${n}`, n, i % VARIANTS)))
+          const result = await requestContext.run(context, () => store.get(cacheKey(`/item/${n}`, n, Math.floor(i / KEYS) % VARIANTS)))
           lookups++
           if (result) hits++
           if (context.commands === 0) localLookups++
         } else {
-          await workloads[workload](i).catch(() => {})
+          await workloads[workload](i)
         }
         latencies.push(Number(process.hrtime.bigint() - start) / 1e6)
         // Yield like a server between requests: lookups answered from memory
@@ -189,6 +209,7 @@ async function worker () {
 }
 
 async function coordinator () {
+  const RedisCacheStore = await loadStore()
   const admin = new Redis({ host: args.host })
   await admin.flushall()
   for (let i = 0; i < Number(args.noise); i += 10_000) {
@@ -196,21 +217,22 @@ async function coordinator () {
   }
 
   // The hot URLs every pod requests
-  const RedisCacheStore = await loadStore()
-  const seeder = new RedisCacheStore({ clientOpts: { host: args.host }, tracking: false, cacheTagsHeader: 'cache-tags', errorCallback: () => {} })
+  const seeder = new RedisCacheStore({ clientOpts: { host: args.host }, tracking: false, cacheTagsHeader: 'cache-tags', errorCallback: fail })
   for (let i = 0; i < KEYS; i += 100) {
     for (let variant = 0; variant < VARIANTS; variant++) {
-      await Promise.all(Array.from({ length: 100 }, (_, j) => write(seeder, `/item/${i + j}`, i + j, variant)))
+      await Promise.all(Array.from({ length: Math.min(100, KEYS - i) }, (_, j) => write(seeder, `/item/${i + j}`, i + j, variant)))
     }
   }
   await seeder.close()
 
   const pods = Array.from({ length: Number(args.pods) }, (_, pod) =>
     fork(import.meta.filename, [...process.argv.slice(2), '--worker', '--pod', String(pod)], { execArgv: ['--max-old-space-size=4096'] }))
-  // A crashed pod ends the run with an error line instead of a hang
-  const crashed = new Promise<string>(resolve => {
-    for (const pod of pods) pod.once('exit', (code, signal) => resolve(`pod exited (code ${code}, signal ${signal})`))
-  })
+  let finished = false
+  for (const pod of pods) {
+    pod.once('exit', (code, signal) => {
+      if (!finished) fail(new Error(`pod exited (code ${code}, signal ${signal})`))
+    })
+  }
   await Promise.all(pods.map(pod => once(pod, 'message')))
 
   const commandCalls = async () => {
@@ -223,23 +245,15 @@ async function coordinator () {
   }
 
   const duration = Number(args.duration) * 1000
-  for (const workload of args.workloads.split(',')) {
-    for (const ratio of args.ratios.split(',').map(Number)) {
+  for (const workload of workloads) {
+    for (const ratio of ratios) {
       const before = await commandCalls()
       const until = Date.now() + duration
-      const results = await Promise.race([
-        Promise.all(pods.map(async (pod) => {
-          pod.send({ workload, ratio, until })
-          const [result] = await once(pod, 'message')
-          return result as PodResult
-        })),
-        crashed
-      ])
-      if (typeof results === 'string') {
-        console.log(JSON.stringify({ workload, ratio, error: results }))
-        for (const pod of pods) pod.kill()
-        process.exit(0)
-      }
+      const results = await Promise.all(pods.map(async (pod) => {
+        pod.send({ workload, ratio, until })
+        const [result] = await once(pod, 'message')
+        return result as PodResult
+      }))
       const calls = await commandCalls() - before
 
       const sum = (key: 'ops' | 'hits' | 'lookups' | 'localLookups' | 'sent') => results.reduce((total, result) => total + (result[key] ?? 0), 0)
@@ -262,11 +276,9 @@ async function coordinator () {
     }
   }
 
+  finished = true
   for (const pod of pods) pod.kill()
   await admin.quit()
 }
 
-(args.worker ? worker() : coordinator()).catch((err) => {
-  console.error(err)
-  process.exit(1)
-})
+(args.worker ? worker() : coordinator()).catch(fail)

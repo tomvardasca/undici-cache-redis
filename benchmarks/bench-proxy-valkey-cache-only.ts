@@ -1,19 +1,7 @@
 import { runProxyBenchmark } from './benchmark-utils.ts'
 
-async function benchmarkProxyRedisOnlyCache () {
-  const result = await runProxyBenchmark({
-    cacheType: 'redis-only',
-    proxyPort: 3003,
-    scenarioName: 'Redis Cache',
-    needsWarmup: true,
-    needsCacheCleanup: true
-  })
-
-  return result
+export default function run () {
+  return runProxyBenchmark('valkey', 3003, 'Valkey')
 }
 
-if (import.meta.main) {
-  benchmarkProxyRedisOnlyCache().catch(console.error)
-}
-
-export default benchmarkProxyRedisOnlyCache
+if (import.meta.main) await run()

@@ -23,10 +23,10 @@
     "example:server": "node example/server.ts",
     "example:client": "node example/client.ts",
     "example:advanced": "node example/advanced-client.ts",
-    "example:docker:up": "cd example && docker-compose up -d",
-    "example:docker:down": "cd example && docker-compose down",
-    "example:run": "cd example && ./run-example.sh",
-    "bench": "./benchmarks/run-benchmarks.sh"
+    "example:docker:up": "docker compose up -d plain-valkey",
+    "example:docker:down": "docker compose stop plain-valkey",
+    "example:run": "./example/run-example.sh",
+    "bench": "node benchmarks/run-proxy-benchmarks.ts"
   },
   "repository": {
     "type": "git",
