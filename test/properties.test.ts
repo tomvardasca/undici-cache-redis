@@ -231,8 +231,81 @@ test('stores that share a server behave like the model', { timeout: 600_000 }, a
   }), runs(40))
 })
 
+test('binary writes and local hits are isolated from caller mutations', { timeout: 60_000 }, async (t) => {
+  const ready = Promise.withResolvers<void>()
+  const totals = new Map<string, number>()
+  let localHits = 0
+  const keyPrefix = crypto.randomUUID()
+  // A tracked writer's own invalidation can arrive after the write finishes.
+  const writer = new ValkeyCacheStore({ keyPrefix, tracking: false })
+  const store = new ValkeyCacheStore({
+    keyPrefix,
+    maxCount: 3,
+    maxSize: 1024,
+    meter: {
+      createCounter: name => ({
+        add (value, labels) {
+          if (labels?.outcome === 'ready') ready.resolve()
+          if (name === 'undici.cache.local.hits') localHits += value
+        }
+      }),
+      createHistogram: () => ({ record () {} }),
+      createUpDownCounter: name => ({ add: delta => totals.set(name, (totals.get(name) ?? 0) + delta) })
+    }
+  })
+  t.after(() => Promise.all([store.close(), writer.close()]))
+
+  await ready.promise
+  const chunks = fc.oneof(
+    fc.array(fc.uint8Array({ maxLength: 512 }), { minLength: 1, maxLength: 5 }),
+    fc.tuple(fc.uint8Array({ minLength: 1023, maxLength: 1025 }))
+  )
+  let id = 0
+  await fc.assert(fc.asyncProperty(chunks, fc.string(), async (parts, text) => {
+    const key = { origin: ORIGIN, path: `/${id++}`, method: 'GET' }
+    const now = Date.now()
+    const stream = writer.createWriteStream(key, {
+      statusCode: 200,
+      statusMessage: 'OK',
+      headers: { example: [text] },
+      cachedAt: now,
+      staleAt: now + LONG_TTL,
+      deleteAt: now + LONG_TTL,
+      cacheControlDirectives: { 'no-cache': ['example'] }
+    })!
+    const expected = Buffer.concat(parts)
+    const before = localHits
+    for (const part of parts) {
+      const chunk = Buffer.from(part)
+      await new Promise<void>((resolve, reject) => stream.write(chunk, err => err ? reject(err) : resolve()))
+      chunk.fill(0)
+    }
+    stream.end()
+    await once(stream, 'finish')
+    for (let i = 0; i < 3; i++) {
+      const result = await store.get(key)
+      assert.ok(result)
+      assert.deepEqual(result.body[0], expected)
+      assert.deepEqual(result.headers.example, [text])
+      assert.deepEqual(result.cacheControlDirectives['no-cache'], ['example'])
+      result.body[0].fill(42)
+      assert.ok(Array.isArray(result.headers.example))
+      result.headers.example.push('changed')
+      const names = result.cacheControlDirectives['no-cache']
+      assert.ok(Array.isArray(names))
+      names.push('changed')
+    }
+    assert.equal(localHits - before, expected.length <= 1024 ? 2 : 0)
+    assert.ok((totals.get('undici.cache.memory.entries') ?? 0) <= 3)
+    assert.ok((totals.get('undici.cache.memory.size') ?? 0) <= 1024)
+  }), runs(50))
+  await store.close()
+  assert.equal(totals.get('undici.cache.memory.entries') ?? 0, 0)
+  assert.equal(totals.get('undici.cache.memory.size') ?? 0, 0)
+})
+
 test('normalizeVary gives the same result for any order and case of the header names', () => {
-  const vary = fc.dictionary(fc.constantFrom('a', 'B', 'c-d', 'E-f'), fc.oneof(fc.string(), fc.array(fc.string()), fc.constant(null)))
+  const vary = fc.dictionary(fc.constantFrom('a', 'B', 'c-d', 'E-f', 'constructor', '__proto__'), fc.oneof(fc.string(), fc.array(fc.string()), fc.constant(null)))
 
   fc.assert(fc.property(vary, fc.boolean(), (vary, upper) => {
     const shuffled = Object.fromEntries(Object.entries(vary).reverse().map(([name, value]) => [upper ? name.toUpperCase() : name.toLowerCase(), value]))

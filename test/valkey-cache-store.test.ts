@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import type { TestContext } from 'node:test'
-import { strictEqual, deepStrictEqual, ok, fail, throws } from 'node:assert'
+import { strictEqual, deepStrictEqual, ok, fail, throws, rejects } from 'node:assert'
 import { once } from 'node:events'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { Redis } from 'iovalkey'
@@ -85,7 +85,9 @@ test('rejects options of the wrong type', () => {
   // @ts-expect-error
   throws(() => new ValkeyCacheStore('valkey://localhost'), /expected opts to be an object/)
   // @ts-expect-error
-  throws(() => new ValkeyCacheStore({ maxEntrySize: '5mb' }), /expected opts.maxEntrySize to be a number/)
+  throws(() => new ValkeyCacheStore({ maxEntrySize: '5mb' }), /expected opts.maxEntrySize/)
+  throws(() => new ValkeyCacheStore({ maxSize: -1 }), /maxSize/)
+  throws(() => new ValkeyCacheStore({ maxCount: NaN }), /maxCount/)
   // @ts-expect-error
   throws(() => new ValkeyCacheStore({ errorCallback: 'log' }), /expected opts.errorCallback to be a function/)
 })
@@ -106,10 +108,21 @@ test('when valkey fails a write stream fails, a lookup is a miss, and the error 
   strictEqual(writeStream.destroyed, true)
 
   strictEqual(await store.get(request()), undefined)
-  await store.delete(request())
-  await store.deleteKeys([request()])
-  await store.deleteTags(['foo'])
+  await rejects(store.delete(request()))
+  await rejects(store.deleteKeys([request()]))
+  await rejects(store.deleteTags(['foo']))
   strictEqual(reportedErrors.length, 5)
+})
+
+test('the producer can reuse a chunk after its write callback', async (t) => {
+  const store = createStore(t)
+  const stream = store.createWriteStream(request(), response())!
+  const chunk = Buffer.from('original')
+  await new Promise<void>(resolve => stream.write(chunk, () => resolve()))
+  chunk.fill(0)
+  stream.end()
+  await once(stream, 'finish')
+  strictEqual(await read(store, request()), 'original')
 })
 
 test('returns what was stored', async (t) => {
@@ -467,11 +480,75 @@ test('tracking cache remembers hits and misses until the URL changes', async (t)
   strictEqual(await lookups(), before + 1)
 })
 
+test('stores sharing an injected client have independent tracking and immutable snapshots', async (t) => {
+  const client = new Redis()
+  t.after(() => client.quit())
+  const listeners = ['ready', 'close'].map(event => client.listenerCount(event))
+  const opts = { client, tracking: true, keyPrefix: crypto.randomUUID() }
+  const first = createStore(t, opts)
+  const second = createStore(t, opts)
+  await sleep(100)
+  const value = response({ headers: { example: ['original'] } })
+  await write(second, request(), value, ['old'])
+  await sleep(50)
+  for (const store of [first, second]) {
+    const result = await store.get(request())
+    ok(result)
+    result.body[0].fill(0)
+    ok(Array.isArray(result.headers.example))
+    result.headers.example[0] = 'changed'
+    const hit = await store.get(request())
+    deepStrictEqual(hit?.headers.example, ['original'])
+    hit?.body[0].fill(0)
+    strictEqual(await read(store, request()), 'old')
+  }
+  await write(second, request(), value, ['new'])
+  await sleep(100)
+  strictEqual(await read(first, request()), 'new')
+  await Promise.all([first.close(), second.close()])
+  deepStrictEqual(['ready', 'close'].map(event => client.listenerCount(event)), listeners)
+  strictEqual(await client.ping(), 'PONG')
+})
+
+test('repeated tag headers purge all variants with one HDEL and report the outcome', async (t) => {
+  const events: unknown[] = []
+  const durations: number[] = []
+  const client = new Redis()
+  t.after(() => client.quit())
+  const store = createStore(t, {
+    client,
+    meter: {
+      createCounter: () => ({ add: (_, labels) => events.push(labels) }),
+      createHistogram: () => ({ record: ms => durations.push(ms) }),
+      createUpDownCounter: () => ({ add: () => fail('tracking is disabled') })
+    }
+  })
+  for (const lang of ['en', 'fr']) {
+    await write(store, request('/', { lang }), response({ headers: { 'cache-tag': ['private-name, b ', ' c, b'] }, vary: { lang } }))
+  }
+  const calls = await commandCalls(client, 'hdel')
+  await store.deleteTags(['b'])
+  strictEqual(await commandCalls(client, 'hdel'), calls + 1)
+  strictEqual(await read(store, request('/', { lang: 'en' })), undefined)
+  strictEqual(await read(store, request('/', { lang: 'fr' })), undefined)
+  deepStrictEqual(events, [
+    { operation: 'write', outcome: 'success' },
+    { operation: 'write', outcome: 'success' },
+    { operation: 'deleteTags', outcome: 'success' },
+    { operation: 'get', outcome: 'miss' },
+    { operation: 'get', outcome: 'miss' }
+  ])
+  strictEqual(durations.length, events.length)
+  ok(durations.every(ms => ms >= 0))
+})
+
 test('a lookup does not remember what was invalidated while it was in flight', async (t) => {
   await cleanValkey()
   const redis = new Redis()
   t.after(() => redis.quit())
   const keyPrefix = `${crypto.randomUUID()}:`
+  const main = redis.duplicate()
+  t.mock.method(redis, 'duplicate', () => main)
   const reader = createStore(t, { keyPrefix, client: redis, tracking: true })
   const writer = createStore(t, { keyPrefix })
 
@@ -479,15 +556,15 @@ test('a lookup does not remember what was invalidated while it was in flight', a
   await sleep(100)
 
   // The reply of the lookup is held back until the invalidation has arrived
-  const hmgetBuffer = redis.hmgetBuffer.bind(redis)
-  redis.hmgetBuffer = (async (...args: Parameters<typeof hmgetBuffer>) => {
+  const hmgetBuffer = main.hmgetBuffer.bind(main)
+  main.hmgetBuffer = (async (...args: Parameters<typeof hmgetBuffer>) => {
     const reply = await hmgetBuffer(...args)
     await write(writer, request(), response(), ['new'])
     await sleep(100)
     return reply
   }) as typeof hmgetBuffer
   strictEqual(await read(reader, request()), 'old')
-  redis.hmgetBuffer = hmgetBuffer
+  main.hmgetBuffer = hmgetBuffer
 
   strictEqual(await read(reader, request()), 'new')
 })
@@ -572,6 +649,11 @@ test('the manager pages through the keys, deletes single entries, and skips what
   await manager.deleteIds([deleted.id], keyPrefix)
   strictEqual(await manager.getResponseById(deleted.id, keyPrefix), null)
   ok(await manager.getResponseById(kept.id, keyPrefix))
+
+  const calls = await commandCalls(redis, 'hgetall')
+  await manager.deleteIds([tagged.id, sibling.id], keyPrefix)
+  strictEqual(await commandCalls(redis, 'hgetall'), calls + 1)
+  strictEqual(await manager.getResponseById(sibling.id, keyPrefix), null)
 
   // Closing twice is fine
   await manager.close()

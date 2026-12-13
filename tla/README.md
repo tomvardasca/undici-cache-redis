@@ -25,7 +25,7 @@ npm run test:tla
 | `Lookup` | `ucvSetEntry` and `findEntry()` of `lib/entries.ts`, `get()` of the store | `NamesComplete` | `names` lists the Vary header names of every live variant. |
 | | | `LookupsAreRight` | A lookup during which nothing changed returns the most specific live variant of its request. |
 | | | `MemoryIsRight` | A variant in memory is the most specific one for every request it matches. A remembered miss means the URL has nothing. |
-| | | `KnownIsBounded` | The store remembers a bounded number of name sets, plus one while a lookup waits for its second reply. |
+| | | `KnownIsBounded` | The store trims its remembered name sets before the second lookup and when a lookup finishes. |
 
 ## Mistakes the models catch
 
@@ -60,10 +60,10 @@ The checks are exhaustive inside these bounds, and say nothing outside them. The
 | `Tags`, standalone | 2 tags, 2 writers, clock 0 to 3 | 18,336 |
 | `Tags`, Cluster | 2 tags, 1 writer, clock 0 to 2 | 118,215 |
 | `Tags`, Cluster | 1 tag, 2 writers, clock 0 to 2 | 18,599 |
-| `Tracking` | 3 writes, 2 connection deaths, 3 commands in flight | 364,857 |
-| `Tracking`, liveness | 1 write, 2 connection deaths, 1 command in flight | 3,834 |
+| `Tracking` | 3 writes, 2 connection deaths, 3 commands in flight | 343,092 |
+| `Tracking`, liveness | 1 write, 2 connection deaths, 1 command in flight | 3,764 |
 | `Lookup` | 3 variants, 2 request values, 1 lookup, 1 or 2 remembered name sets | 1,582 and 1,709 |
-| `Lookup` | 2 variants, 1 request value, 2 lookups, 1 or 2 remembered name sets | 56,826 and 24,870 |
+| `Lookup` | 2 variants, 1 request value, 2 lookups, 1 or 2 remembered name sets | 32,568 and 24,870 |
 
 ## What the models assume
 
@@ -76,6 +76,8 @@ The checks are exhaustive inside these bounds, and say nothing outside them. The
 
 The models describe the code by hand. A change to the scripts, to `findEntry()`, to the tracking cache or to `#subscribe()` needs the same change here.
 
-## Found while modelling
+## Connection ownership
 
-After `close()`, a late `CLIENT TRACKING` reply can leave a result in memory while tracking is off. Nothing reads memory after `close()`, so `CacheOnlyWhenReady` only covers a store that is open.
+Each tracking store owns the connection whose redirect it sets. An injected standalone client supplies the settings for a duplicate. This keeps another store from taking over the redirect. The shared-client regression test checks this assumption against Valkey.
+
+`close()` clears memory and cancels in-flight admissions before `QUIT`. `CacheOnlyWhenReady` also applies after close. The models treat response bytes as immutable and allow eviction. Tests check buffer isolation, oversized entries and batched purges.

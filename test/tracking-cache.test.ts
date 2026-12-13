@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { entryField } from '../lib/keys.ts'
 import TrackingCache from '../lib/tracking-cache.ts'
 import type { Result } from '../lib/tracking-cache.ts'
 import type { Vary } from '../lib/vary.ts'
@@ -8,7 +9,7 @@ const request = (headers = {}, method = 'GET') => ({ origin: 'http://test.com', 
 
 function entry ({ body = 'body', vary = undefined as Vary | undefined, method = 'GET', deleteAt = Date.now() + 10_000 } = {}) {
   // The cache only reads these fields of a result
-  return { method, vary, result: { statusCode: 200, deleteAt, body: [Buffer.from(body)] } as Result }
+  return { method, result: { statusCode: 200, vary, deleteAt, body: [Buffer.from(body)] } as Result }
 }
 
 test('returns the entry of the group that matches the method and the Vary values', () => {
@@ -25,6 +26,19 @@ test('returns the entry of the group that matches the method and the Vary values
   assert.equal(cache.get('other', request()), undefined)
 })
 
+test('large groups also match variants with a different Vary shape', () => {
+  const cache = new TrackingCache()
+  for (let i = 0; i < 80; i++) {
+    const vary = { lang: String(i) }
+    cache.set('g', entryField('GET', 'lang', vary), entry({ vary, body: vary.lang }))
+  }
+  const vary = { encoding: 'gzip' }
+  cache.set('g', entryField('GET', 'encoding', vary), entry({ vary, body: 'gzip' }))
+  assert.equal(cache.get('g', request({ LANG: '79' }))?.body.toString(), '79')
+  assert.equal(cache.get('g', request(vary))?.body.toString(), 'gzip')
+  assert.equal(cache.get('g', request({ lang: '80' })), undefined)
+})
+
 test('an entry replaces the one with the same id', () => {
   const cache = new TrackingCache()
   cache.set('group', 'id', entry({ body: 'old' }))
@@ -33,6 +47,16 @@ test('an entry replaces the one with the same id', () => {
   assert.equal(cache.get('group', request())?.body.toString(), 'newer')
   assert.equal(cache.count, 1)
   assert.equal(cache.size, 5)
+})
+
+test('an oversized response cannot evict other groups or leave an old variant', () => {
+  const cache = new TrackingCache({ maxSize: 8 })
+  cache.set('a', 'id', entry())
+  cache.set('b', 'id', entry())
+  cache.set('b', 'id', entry({ body: 'oversized' }))
+  assert.ok(cache.get('a', request()))
+  assert.equal(cache.get('b', request()), undefined)
+  assert.equal(cache.size, 4)
 })
 
 test('drops the least recently used groups above maxCount or maxSize', () => {

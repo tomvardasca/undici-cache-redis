@@ -167,9 +167,8 @@ Reply ==
   /\ LET c == cmds[1] IN
      /\ cache' = (IF c.op = "get" /\ c.valid THEN c.reply ELSE cache)
      /\ acked' = (IF c.op = "set" THEN Max(acked, c.reply) ELSE acked)
-     /\ ready' = (IF c.op = "track" /\ c.reply = 1
-                  THEN (IF Bug = "trustsCancelledSetup" THEN TRUE ELSE c.valid /\ ~closed)
-                  ELSE ready)
+     /\ ready' = (ready \/ (c.op = "track" /\ c.reply = 1 /\ ~closed
+                             /\ (c.valid \/ Bug = "trustsCancelledSetup")))
   /\ cmds' = Tail(cmds)
   /\ UNCHANGED <<value, srvTracking, srvTracked, main, sub, subId, pendingInv, kills,
                  subscriberId, handshake, staleHandshake, closed>>
@@ -277,9 +276,11 @@ Close ==
   /\ ~closed
   /\ Len(cmds) < MaxCmds
   /\ closed' = TRUE
-  /\ cmds' = Append(cmds, Cmd("quit", 0, FALSE))
+  /\ cmds' = Append(Cancel(cmds), Cmd("quit", 0, FALSE))
+  /\ ready' = FALSE
+  /\ cache' = -1
   /\ UNCHANGED <<value, srvTracking, srvTracked, main, sub, subId, pendingInv, kills,
-                 ready, cache, subscriberId, handshake, staleHandshake, acked>>
+                 subscriberId, handshake, staleHandshake, acked>>
 
 Next ==
   \/ GetSend \/ SetSend \/ ServerRuns \/ OtherWrite \/ Flush \/ Reply \/ Invalidated
@@ -302,9 +303,7 @@ Coherent ==
 
 ReadYourWrites == (ready /\ cache /= -1) => cache >= acked
 
-\* After close() a late reply can clear `ready` with a result still in memory.
-\* Memory is never used again then.
-CacheOnlyWhenReady == (~ready /\ ~closed) => cache = -1
+CacheOnlyWhenReady == ~ready => cache = -1
 
 ReadyMeansTracking ==
   (ready /\ main = "up" /\ sub = "up") => (srvTracking = subId /\ subscriberId = subId)
