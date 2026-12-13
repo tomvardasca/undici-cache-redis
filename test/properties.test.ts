@@ -4,13 +4,14 @@
 // model. The URLs, methods, Vary headers and tags come from a small space, so
 // the operations collide.
 //
-//   FC_SEED=$RANDOM FC_NUM_RUNS=500 node --test test/properties.test.ts
+//   VALKEY_ALLOW_FLUSH=1 FC_SEED=$RANDOM FC_NUM_RUNS=50 node --test test/properties.test.ts
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { setTimeout as sleep } from 'node:timers/promises'
 import fc from 'fast-check'
+import { flushTestServer } from './helper.ts'
 import { Redis } from 'iovalkey'
 import ValkeyCacheStore from '../lib/valkey-cache-store.ts'
 import { entriesKey, entryField, entryId, parseEntryId, parseEntriesKey, invalidatedEntriesKeys } from '../lib/keys.ts'
@@ -206,7 +207,7 @@ test('stores that share a server behave like the model', { timeout: 600_000 }, a
 
   await fc.assert(fc.asyncProperty(commands, async (cmds) => {
     // The stores clear their tracking caches when the server is flushed
-    await redis.flushall()
+    await flushTestServer(redis)
     await sleep(INVALIDATION_DELAY)
 
     await fc.asyncModelRun(() => ({ model: new Model(), real: { stores } }), cmds)

@@ -5,14 +5,10 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import ValkeyCacheStore from '../lib/valkey-cache-store.ts'
 import { createServer } from 'node:http'
 import { Client, interceptors } from 'undici'
-import { Redis } from 'iovalkey'
+import { cleanValkey } from './helper.ts'
 import type { AddressInfo } from 'node:net'
 
-beforeEach(async () => {
-  const client = new Redis()
-  await client.flushall()
-  await client.quit()
-})
+beforeEach(cleanValkey)
 
 for (const maxAgeHeader of ['s-maxage', 'max-age']) {
   test(`stale-while-revalidate w/ ${maxAgeHeader}`, async (t: TestContext) => {

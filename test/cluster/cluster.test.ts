@@ -1,9 +1,10 @@
 // Runs against the valkey-cluster service of docker-compose.yml:
-//   npm run valkey && npm run test:cluster
+//   npm run valkey && VALKEY_ALLOW_FLUSH=1 npm run test:cluster
 
 import { test, before, beforeEach, after } from 'node:test'
 import { strictEqual, deepStrictEqual, ok } from 'node:assert'
 import { once } from 'node:events'
+import { flushTestServer } from '../helper.ts'
 import { Cluster } from 'iovalkey'
 import { ValkeyCacheStore } from '../../index.ts'
 import type { ValkeyCacheStoreOpts } from '../../index.ts'
@@ -19,7 +20,7 @@ before(async () => {
 })
 
 beforeEach(async () => {
-  await Promise.all(cluster.nodes('master').map(node => node.flushall()))
+  await Promise.all(cluster.nodes('master').map(flushTestServer))
 })
 
 after(() => cluster.quit())

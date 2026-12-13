@@ -4,10 +4,20 @@ import { Redis } from 'iovalkey'
 
 const REDIS_CONNECTION_STRING = 'redis://localhost:6379'
 
+export async function flushTestServer (redis: Redis) {
+  if (process.env.VALKEY_ALLOW_FLUSH !== '1') {
+    throw new Error('Tests erase every database. Set VALKEY_ALLOW_FLUSH=1 only for disposable Valkey servers.')
+  }
+  await redis.flushall()
+}
+
 async function cleanValkey () {
   const redis = new Redis(REDIS_CONNECTION_STRING)
-  await redis.flushall()
-  redis.quit()
+  try {
+    await flushTestServer(redis)
+  } finally {
+    redis.disconnect()
+  }
 }
 
 async function getAllKeys () {
