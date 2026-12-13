@@ -1,3 +1,4 @@
+import { startLookup } from './tracing.ts'
 import { createMetrics } from './metrics.ts'
 import type { Meter, Metrics } from './metrics.ts'
 import { EventEmitter } from 'node:events'
@@ -180,16 +181,19 @@ class ValkeyCacheStore extends EventEmitter implements CacheStore {
   }
 
   async get (key: CacheKey): Promise<Result | undefined> {
+    const trace = startLookup()
     const urlKey = entriesKey(this.#keyPrefix, key)
     const tracking = this.#trackingReady ? this.#trackingCache : undefined
 
     if (tracking) {
       const result = tracking.get(urlKey, key)
       if (result !== undefined) {
+        trace?.('local-hit')
         this.#metrics?.localHits.add(1)
         return result
       }
       if (tracking.hasMiss(urlKey)) {
+        trace?.('local-miss')
         this.#metrics?.localMisses.add(1)
         return undefined
       }
@@ -202,6 +206,7 @@ class ValkeyCacheStore extends EventEmitter implements CacheStore {
     try {
       found = await findEntry(this.#client, this.#knownNames, urlKey, key)
     } catch (err) {
+      trace?.('error')
       this.#metrics?.report('get', 'error', started)
       this.#errorCallback(err as Error)
       return undefined
@@ -223,6 +228,7 @@ class ValkeyCacheStore extends EventEmitter implements CacheStore {
       }
     }
 
+    trace?.(result ? 'hit' : 'miss')
     this.#metrics?.report('get', result ? 'hit' : 'miss', started)
     return result
   }

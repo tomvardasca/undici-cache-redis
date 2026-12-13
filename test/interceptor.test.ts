@@ -4,10 +4,35 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
 import { Client, interceptors } from 'undici'
-import { ValkeyCacheStore, ValkeyCacheManager } from '../index.ts'
+import { ValkeyCacheStore, ValkeyCacheManager, traceCache, cacheSpanAttributes } from '../index.ts'
 import type { CacheEntry } from '../index.ts'
 import { cleanValkey, getAllKeys, gzip, ungzip } from './helper.ts'
 import type { AddressInfo } from 'node:net'
+
+test('span attributes follow only the cache lookup that dispatches the request', async (t) => {
+  const store = new ValkeyCacheStore({ keyPrefix: crypto.randomUUID(), tracking: false })
+  t.after(() => store.close())
+  const cache = traceCache(interceptors.cache({ store }))
+  const sent = new Map<string, Record<string, string | number>>()
+  const later: Array<Promise<void>> = []
+  const dispatch = cache((opts) => {
+    sent.set(opts.path, cacheSpanAttributes())
+    later.push(Promise.resolve().then(() => assert.deepEqual(cacheSpanAttributes(), {})))
+    return true
+  })
+
+  const opts = { origin: 'http://example.test', method: 'GET' as const }
+  await Promise.all([
+    dispatch({ ...opts, path: '/lookup' }, {}),
+    dispatch({ ...opts, path: '/skip', headers: { 'cache-control': 'no-store' } }, {})
+  ])
+  await Promise.all(later)
+  const miss = sent.get('/lookup')!
+  assert.equal(miss['undici.cache.lookup'], 'miss')
+  assert.ok(Number(miss['undici.cache.lookup.duration_ms']) >= 0)
+  assert.deepEqual(sent.get('/skip'), { 'undici.cache.lookup': 'bypass' })
+  assert.deepEqual(cacheSpanAttributes(), {})
+})
 
 test('caches request successfully', async (t) => {
   let requestsToOrigin = 0
