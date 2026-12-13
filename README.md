@@ -1,24 +1,18 @@
 # undici-cache-valkey
 
-A [Valkey](https://valkey.io) cache store for the cache interceptor of [Undici](https://github.com/nodejs/undici). It needs Valkey 9.0 or later.
+Share cached HTTP responses across Node.js processes with [Undici](https://github.com/nodejs/undici) and [Valkey](https://valkey.io) 9.0 or later. Valkey expires each response independently. On a standalone server, [client-side tracking](#client-side-caching) lets each process serve repeat lookups from memory.
 
-It started as a fork of [undici-cache-redis](https://github.com/platformatic/undici-cache-redis). It uses [iovalkey](https://github.com/valkey-io/iovalkey).
+A local hit sends no commands. A Valkey lookup usually takes one `HMGET`. A write takes one script call, plus one per [cache tag](#cache-tags) on a [Cluster](#cluster).
 
-- A local hit sends no commands. A lookup in Valkey usually takes one `HMGET`. A write takes one script call, plus one per tag on a Cluster.
-- Responses expire on the server. The store never scans the keyspace.
-- Client-side caching: a process answers repeated lookups from memory, and the server tells it when a URL changes.
-- Cache tags: delete every response that has a tag.
-- Valkey Cluster.
-
-> **Upgrading from 1.0.0:** The changes below are in the repository. The npm release still has the original tracking and tag behavior. See [Upgrade notes](#upgrade-notes) before deploying.
+[Version 2.0.0](./CHANGELOG.md#200) adds optional [OpenTelemetry metrics](#monitoring) and [Undici span attributes](#attributes-on-undici-http-spans). Read the [upgrade notes](#upgrade-notes) before moving from 1.0.0.
 
 ## Install
 
 ```bash
-npm install undici undici-cache-valkey
+npm install undici@8 undici-cache-valkey@2
 ```
 
-For Node.js 20, use the [Undici 7 install command](#requirements). Undici 8 requires Node.js 22.19 or later.
+Undici 8 requires Node.js 22.19 or later. For Node.js 20.19 or 22.18, use the [Undici 7 install command](#requirements).
 
 ## Usage
 
@@ -51,23 +45,23 @@ In a service, reuse the dispatcher and store until shutdown. Consume the respons
 
 ## Options
 
-| Option | Default | |
+| Option | Default | Behavior |
 | --- | --- | --- |
 | `clientOpts` | `{}` | Options for the iovalkey client. |
 | `client` | | An existing iovalkey client. The store duplicates a standalone client for tracking. You close the original client. |
 | `clusterUrl`, `startupNodes`, `clusterOptions` | | Connect to a Valkey Cluster. `clusterUrl` can be the configuration endpoint of AWS ElastiCache. |
 | `keyPrefix` | `clientOpts.keyPrefix` or `''` | Prefix of every key. |
 | `tracking` | `true` | Client-side caching. Not available with a cluster. |
-| `maxCount`, `maxSize` | no limit | Entries, and bytes of bodies, kept in the memory of the process by client-side caching. |
+| `maxCount`, `maxSize` | no limit | Maximum number of local responses and total bytes of their bodies, respectively. Remembered misses have a separate limit. |
 | `maxEntrySize` | no limit | A limit in bytes. The store skips bodies at or above this size. Zero disables writes. |
 | `cacheTagsHeader` | | Response header with the cache tags of a response, separated by commas. |
 | `cacheErrorResponses` | `false` | Allow 5xx responses that Undici marks as cacheable. |
-| `errorCallback` | logs the error | Reports store operation and tracking setup errors. |
+| `errorCallback` | logs the error | Reports store operation errors and errors from both private tracking connections. |
 | `meter` | disabled | An application-owned [OpenTelemetry meter](#monitoring). |
 
 ## Monitoring
 
-Pass an [OpenTelemetry](https://opentelemetry.io/docs/languages/js/instrumentation/#metrics) meter to enable metrics for one store. The package has no OpenTelemetry dependency. Omit `meter` to skip instrumentation, including clock reads for timings.
+Pass an [OpenTelemetry](https://opentelemetry.io/docs/languages/js/instrumentation/#metrics) meter to enable metrics for one store. The package has no OpenTelemetry dependency. Omit `meter` to skip metric collection. You can enable tracing separately.
 
 Configure your application's meter provider and exporter before creating the store. A default provider without an SDK discards measurements.
 
@@ -82,7 +76,7 @@ const store = new ValkeyCacheStore({
 
 | Instrument | What it measures |
 | --- | --- |
-| `undici.cache.local.hits` | Responses served from local memory. |
+| `undici.cache.local.hits` | Lookups that found a response in local memory, including responses that need revalidation. |
 | `undici.cache.local.misses` | Lookups answered by a remembered empty URL. |
 | `undici.cache.events` | Count by `operation` and `outcome` (below). |
 | `undici.cache.duration` | Histogram in milliseconds by `operation` and `outcome` for Valkey lookups, writes and purges. Write timing starts after the body arrives. |
@@ -107,7 +101,7 @@ The existing `store.on('write', listener)` hook receives entry metadata when the
 
 ### Attributes on Undici HTTP spans
 
-If you use `@opentelemetry/instrumentation-undici`, add `cacheSpanAttributes` to its `startSpanHook` and wrap the cache interceptor with `traceCache`. Register the instrumentation once in your tracing setup. This works independently of the meter.
+To annotate existing HTTP client spans, configure `startSpanHook` on your application's `UndiciInstrumentation` and wrap the cache interceptor with `traceCache`. Register the instrumentation once. If you already have a start hook, merge `cacheSpanAttributes()` into the attributes it returns.
 
 ```js
 import { UndiciInstrumentation } from '@opentelemetry/instrumentation-undici'
@@ -125,7 +119,9 @@ const dispatcher = new Agent().compose(traceCache(interceptors.cache({ store }))
 - `undici.cache.lookup`: `hit`, `miss`, `local-hit`, `local-miss`, `error` or `bypass`.
 - `undici.cache.lookup.duration_ms`: time spent in the store before the network span starts. Omitted on bypass.
 
-A lookup hit can trigger an origin request for revalidation. A response served entirely from cache has no Undici network span. Use the counters for those hits. The hook adds no URLs, keys or tags.
+A `miss` means Valkey had no matching response. A `local-miss` means the process remembered an empty URL. A `bypass` means Undici dispatched without a store lookup. A `hit` or `local-hit` can still trigger revalidation. If the cache serves the entire response, Undici creates no network span. Use the counters to measure those hits.
+
+The hook reads the lookup during synchronous network dispatch. Put `traceCache(...)` closest to the agent, before retry, redirect or other interceptors that can defer dispatch. Later attempts outside that dispatch may lack cache attributes. The hook adds no URLs, keys or tags.
 
 ## Cache tags
 
@@ -217,16 +213,22 @@ An `entries:{u}` key also expires as a whole, with its last field. The `volatile
 
 ## Upgrade notes
 
-When upgrading from 1.0.0:
+### From 1.0.0 to 2.0.0
 
-- Catch rejections from `delete()`, `deleteKeys()` and `deleteTags()`. Version 1.0.0 only reported failures through `errorCallback`.
-- Check your connection budget if you inject a standalone client with tracking enabled. The original connection remains yours.
-- If an origin used spaces or repeated tag headers, old tag memberships can differ. Use a fresh `keyPrefix` on rollout or let old entries expire before relying on normalized tags.
-- Use non-negative integer limits or `Infinity`. Setting `maxEntrySize: 0` now disables writes.
+Version 2 uses the same keys and response fields as 1.0.0. We tested reads and purges in both directions with a single comma-separated tag header. Check these settings before rollout:
+
+| Change | Action |
+| --- | --- |
+| Purges can reject | Await `delete()`, `deleteKeys()` and `deleteTags()`. Propagate the error or catch it and retry as appropriate. The store still calls `errorCallback`. Some entries may already be gone when a purge fails. |
+| Zero and invalid limits | Remove `maxEntrySize: 0` if you want unlimited writes. Zero now disables writes. Use non-negative safe integers or `Infinity` for all three limits. Invalid limits throw at construction. |
+| Injected standalone clients | Budget two private connections per tracked store in addition to the client you supplied. Commands and connection events now run on the private clients. Use `errorCallback` to receive their errors. Close the store and the original client separately. Set `tracking: false` to reuse your connection directly. |
+| Repeated or spaced tag headers | Version 2 trims each tag and combines repeated headers. Old memberships keep their original spelling until expiry. If purges must use normalized tags immediately, switch all readers, writers and purge jobs to a fresh `keyPrefix` together. |
+
+Local hits return independent copies of response data. Check [throughput with your body sizes](./benchmarks/README.md#multi-process-store) if you serve large cached responses.
 
 ## Coming from undici-cache-redis
 
-What is new:
+This package started as a fork of [undici-cache-redis](https://github.com/platformatic/undici-cache-redis) and uses [iovalkey](https://github.com/valkey-io/iovalkey).
 
 - A response is one hash field that expires on the server (`HSETEX`, new in Valkey 9). There are no index keys and no key per response, so nothing needs a cleanup job.
 - At 20% hits on `longtail` with tracking, the [benchmark](#benchmarks) sends 1.6 commands per request, down from 14.5.
@@ -246,15 +248,15 @@ What changes for callers:
 
 | Method | What it covers | Result |
 | --- | --- | --- |
-| Tests on a real server | `npm test` runs 66 tests on Valkey 9. `npm run test:cluster` runs 5 on a 3-node Cluster. | CI runs standalone tests on Node.js 22 and 24 with Valkey 9.0 and 9.1. The Cluster job uses Node.js 24 and Valkey 9.1. |
+| Tests on a real server | `npm test` runs 67 tests on Valkey 9. `npm run test:cluster` runs 5 on a 3-node Cluster. | CI runs standalone tests on Node.js 22 and 24 with Valkey 9.0 and 9.1. The Cluster job uses Node.js 24 and Valkey 9.1. |
 | Several processes | 5 of those tests start processes that share one server. A write, a rewrite, a more specific variant and a purge in one process must reach the memory of every other. | Part of `npm test`. |
 | Property tests ([fast-check](https://fast-check.dev)) | 40 random sequences of writes, lookups, deletes, purges and expirations run on three stores that share one server. Every lookup is compared with a model. Another 50 cases check binary chunks, response isolation and local memory accounting. Three more properties cover `Vary` normalization, `Vary` matching, and the key and id formats, with 200 to 500 cases each. | Found one bug: memory served a less specific variant than the server would. |
 | Mutation testing ([Stryker](https://stryker-mutator.io)) | `npm run test:mutation` changes the code of `lib/` one place at a time. A test must fail for each change. | 90.08% of 665 changes were detected: 578 killed, 21 timed out, 52 survived, 14 had no test. The survivors are equivalent code, error logging, and guards that need control of the clock or of a dying connection. |
 | TLA+ models | Four models of the race rules: the version check of the memory cache, cache tags, client-side tracking, and the lookup of a variant. `npm run test:tla` checks 14 properties over every order of events the bounds allow. | 30 of 30 checks. The 10 baseline runs pass. Each of the 20 injected mistakes breaks its expected property. |
 | Types and lint | `npm run test:typescript` checks the library, tests, benchmarks and examples. `npm run lint` runs ESLint. | Clean. |
-| The package | The 1.0.0 tarball was installed in an empty project and ran a miss, a hit, a hit in a second store, a purge and a manager listing through Undici. | Passed on Node.js 20.19 with Undici 7, and on 22.18 and 24 with Undici 8. |
+| The package | Installed the 2.0.0 tarball in clean projects. Checked hits across two stores, tag normalization, a manager listing and a purge. | Passed on Node.js 20.19 with Undici 7.30.5 and Node.js 24.14 with Undici 7.30.5 and 8.14.1. On Node.js 24, we checked 38 exported HTTP spans per Undici version, covering all six lookup outcomes. |
 
-The models are bounded: [tla/README.md](./tla/README.md) lists the bounds, the mistakes and the assumptions. The mutation score is from the commit that converted the package to TypeScript.
+The models are bounded: [tla/README.md](./tla/README.md) lists the bounds, the mistakes and the assumptions. The mutation score is historical (commit `f18ce50`). It predates 2.0.0.
 
 ## Benchmarks
 
@@ -306,7 +308,7 @@ See [benchmarks/README.md](./benchmarks/README.md).
 
 ## Requirements
 
-- Node.js 20.19 or later with Undici 7 or later. On Node.js 20, run `npm install undici@7 undici-cache-valkey`. Undici 8 requires Node.js 22.19 or later.
+- Node.js 20.19 or later with Undici 7 or later. For Undici 7, run `npm install undici@7 undici-cache-valkey@2`. Undici 8 requires Node.js 22.19 or later.
 - Valkey 9.0 or later. Allow `EVAL` and `EVALSHA` for writes. Standalone tracking also uses `CLIENT ID`, `CLIENT TRACKING` and `SUBSCRIBE` on `__redis__:invalidate`.
 
 ## Development
@@ -335,6 +337,14 @@ VALKEY_ALLOW_FLUSH=1 FC_SEED=38101 FC_NUM_RUNS=50 node --test test/properties.te
 ```
 
 [tla/](./tla/README.md) has the TLA+ models. They are checked with [tla-checker](https://github.com/fabracht/tla-rs), which installs with `cargo install tla-checker --version 0.24.11`.
+
+### Publishing a release
+
+1. Run `npm version --no-git-tag-version <version>` on a release branch. Update [the changelog](./CHANGELOG.md) and commit both package files with the docs.
+2. Run the tests above, inspect `npm pack --dry-run` and install the tarball in a clean project. Merge after CI passes.
+3. Check npm trusted publishing for `tomvardasca/undici-cache-redis`, workflow `publish-release.yml`, environment `main`.
+4. Run [Publish release](https://github.com/tomvardasca/undici-cache-redis/actions/workflows/publish-release.yml) on `main`. Enter the committed version. Select **Release as pre-release** only for the `next` dist-tag. The workflow publishes to npm before creating the GitHub release and tag.
+5. Check `npm view undici-cache-valkey dist-tags` and the GitHub tag `undici-cache-valkey-v<version>`. If only the GitHub release failed, create it at the published commit. npm versions are immutable.
 
 ## License
 

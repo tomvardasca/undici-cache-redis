@@ -1,6 +1,6 @@
 {
   "name": "undici-cache-valkey",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "description": "An Undici cache store with a Valkey backend.",
   "type": "module",
   "main": "./dist/index.js",
@@ -46,6 +46,9 @@
   "dependencies": {
     "iovalkey": "^0.3.3",
     "lru_map": "^0.4.1"
+  },
+  "engines": {
+    "node": ">=20.19.0"
   },
   "peerDependencies": {
     "undici": ">=7.0.0"

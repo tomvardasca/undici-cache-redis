@@ -37,7 +37,7 @@ Read the full body with `await response.json()` or `await response.text()`. For 
 
 ### How to check a purge
 
-The basic client calls `await cacheStore.deleteTags(['products'])`. The next request for a product should reach the origin. The current store trims whitespace and accepts repeated tag headers. For compatibility with 1.0.0, send one header without spaces.
+The basic client calls `await cacheStore.deleteTags(['products'])`. The next request for a product should reach the origin. Version 2 trims whitespace and combines repeated tag headers. If you still run 1.0.0 clients, send one comma-separated header without spaces. See [upgrade notes](../README.md#upgrade-notes) for existing entries.
 
 The example server's `POST /api/admin/invalidate-cache` only echoes the requested tags. Its `PUT /api/products/:id` returns an `X-Cache-Invalidate` hint. The store does not process this header. For related URLs, call [deleteTags()](../README.md#cache-tags) in the application.
 
@@ -49,4 +49,4 @@ Stop the origin with Ctrl+C. If you started Valkey for this example, run:
 docker compose stop plain-valkey
 ```
 
-See [Monitoring](../README.md#monitoring) for error reporting and write counts.
+See [Monitoring](../README.md#monitoring) for local and Valkey hit counters. [Undici span attributes](../README.md#attributes-on-undici-http-spans) show why a request reached the origin. A fully cached response has no network span.

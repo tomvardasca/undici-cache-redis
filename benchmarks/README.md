@@ -99,11 +99,11 @@ Direct store lookups with 64 warmed variants of one URL and three-element array 
 
 ## Comparison with 1.0.0
 
-These measurements predate the optional meter and the hash and array matching changes. Baseline: fork commit `af5b172` (1.0.0 library). Both versions used the runner in this tree, Node.js 24.24 and Valkey 9.1 in Docker on the same machine. Each tracking mode ran in baseline, current, current, baseline order. Each cell ran for two seconds per round with the defaults above. Numbers are means of two runs. All hot lookups hit. Short runs have host and startup noise.
+These historical measurements compare an intermediate build with 1.0.0. They predate the optional meter, tracing and the hash and array matching changes. Use the [comparison procedure](#compare-versions) to measure 2.0.0 on your hardware. Baseline: fork commit `af5b172` (1.0.0 library). Both versions used the runner in this tree, Node.js 24.24 and Valkey 9.1 in Docker on the same machine. Each tracking mode ran in baseline, current, current, baseline order. Each cell ran for two seconds per round with the defaults above. Numbers are means of two runs. All hot lookups hit. Short runs have host and startup noise.
 
 The baseline reuses response buffers. The current store copies them so a caller cannot change the next response. The cost is largest when most hits come from memory. With tracking off, throughput ranged from 13% below to 13% above baseline.
 
-| Tracking | Workload | Target | 1.0.0 ops/s | Current ops/s | Change | p99 ms, old / new | Sent/op, old / new |
+| Tracking | Workload | Target | 1.0.0 ops/s | Intermediate ops/s | Change | p99 ms, old / new | Sent/op, old / new |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | on | longtail | 20% | 27786 | 26940 | -3.0% | 14.679 / 14.427 | 1.664 / 1.675 |
 | on | longtail | 45% | 54910 | 48612 | -11.5% | 9.224 / 10.631 | 1.103 / 1.106 |
