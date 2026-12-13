@@ -1,182 +1,52 @@
-# Undici Valkey Cache Example
+# Run the cache examples
 
-This example demonstrates a production-ready implementation of `undici-cache-valkey`, showcasing HTTP response caching with Valkey backend.
+The examples use a Fastify origin on port 3000 and Valkey 9 on port 6379. Use Node.js 24 and run the commands from the repository root.
 
-## Features Demonstrated
+**Use a disposable Valkey instance.** The examples share the empty key prefix. The advanced client deletes existing entries under that prefix before its concurrent request demo. The manager example also deletes entries.
 
-- **HTTP Response Caching**: Automatic caching of GET requests
-- **Cache Tags**: Tag-based cache invalidation for related resources
-- **Performance Tracking**: Real-time monitoring of cache hits/misses and latency improvements
-- **Client-Side Tracking**: Valkey client-side caching for reduced round trips
-- **Cache Management**: Administrative operations for cache inspection and invalidation
-- **Error Handling**: Robust error handling and logging
+## Start the services
 
-## Architecture
-
-```
-┌─────────────┐     HTTP      ┌─────────────┐     Cache      ┌─────────────┐
-│   Client    │ ──────────▶   │   Undici    │ ◀────────────▶ │    Valkey    │
-│ Application │               │ + Cache     │                 │   (Valkey)  │
-└─────────────┘               │ Interceptor │                 └─────────────┘
-                              └─────────────┘
-                                     │
-                                     ▼
-                              ┌─────────────┐
-                              │   Fastify   │
-                              │ API Server  │
-                              └─────────────┘
+```sh
+npm ci
+docker compose up -d plain-valkey
+docker compose exec plain-valkey valkey-cli ping
+npm run example:server
 ```
 
-## Prerequisites
+Wait for `PONG` from Valkey and the server's listening message. In a second terminal, check the origin:
 
-- Node.js >= 22.18.0
-- Valkey running locally (default port 6379)
-
-## Setup
-
-1. Install dependencies from the root directory:
-```bash
-npm install
+```sh
+curl -sS -D - -o /dev/null http://localhost:3000/api/products/1
 ```
 
-2. Ensure Valkey is running:
-```bash
-# If you have Valkey installed locally:
-valkey-server
+Look for `Cache-Control: public, max-age=600` and `Cache-Tags: products,product:1`. The origin sets the freshness lifetime. The client sets `cacheTagsHeader: 'Cache-Tags'` to index the tags.
 
-# Or using the project's Docker setup from root directory:
-npm run valkey
+## Choose a client
+
+| Command | What to look for |
+| --- | --- |
+| `npm run example:client` | Compares requests through an Undici agent and `fetch()`. It purges the `products` tag and requests the products again. |
+| `npm run example:advanced` | Sends five concurrent requests to `/api/stats` on an empty cache. Concurrent misses can each reach the origin. Later requests reuse the cached response. |
+| `node example/cache-manager-example.ts` | Lists entries, purges by tag, deletes selected IDs and reads a cached body. |
+
+### How to check a hit
+
+Undici adds an `Age` response header when it serves a cached response. Even `Age: 0` counts. This check works here because the example origin never sends `Age`. The header cannot distinguish a local hit from a Valkey hit.
+
+Read the full body with `await response.json()` or `await response.text()`. For a response you want to discard, use `await body.dump()` with `undici.request()`. The cache write can still be in progress when the response headers arrive.
+
+### How to check a purge
+
+The basic client calls `await cacheStore.deleteTags(['products'])`. The next request for a product should reach the origin. The current store trims whitespace and accepts repeated tag headers. For compatibility with 1.0.0, send one header without spaces.
+
+The example server's `POST /api/admin/invalidate-cache` only echoes the requested tags. Its `PUT /api/products/:id` returns an `X-Cache-Invalidate` hint. The store does not process this header. For related URLs, call [deleteTags()](../README.md#cache-tags) in the application.
+
+## Shut down
+
+Stop the origin with Ctrl+C. If you started Valkey for this example, run:
+
+```sh
+docker compose stop plain-valkey
 ```
 
-3. Start the API server:
-```bash
-node server.ts
-```
-
-4. In another terminal, run the client demonstration:
-```bash
-node client.ts
-```
-
-## Available Examples
-
-### Basic Example (`client.ts`)
-Demonstrates basic caching functionality with performance tracking:
-- Cache hits and misses
-- Tag-based invalidation 
-- Performance comparison
-- Works with both `agent.request()` and `fetch()`
-
-### Advanced Example (`advanced-client.ts`)
-Shows advanced caching patterns:
-- Concurrent misses (the cache does not merge them)
-- Conditional caching logic
-- Cache warming strategies
-- Analytics and monitoring
-
-### Cache Manager Example (`cache-manager-example.ts`)
-Focuses on advanced cache management with `ValkeyCacheManager`:
-- Real-time cache event monitoring
-- Cache analysis and reporting
-- Selective cache invalidation by tags
-- Cache entry inspection and debugging
-- Programmatic cache cleanup patterns
-
-Run any example:
-```bash
-node client.ts
-node advanced-client.ts
-node cache-manager-example.ts
-```
-
-## What the Example Shows
-
-### 1. Initial Requests (Cache Misses)
-The client makes several API requests that are not yet cached. You'll see higher latencies as requests go to the origin server.
-
-### 2. Cached Responses (Cache Hits)
-Subsequent identical requests are served from Valkey cache, showing dramatic latency improvements (often 10-100x faster).
-
-### 3. Cache Tag Invalidation
-Demonstrates bulk cache invalidation using tags. When invalidating the "products" tag, all product-related cache entries are removed.
-
-### 4. Automatic Cache Updates
-Shows how updating a resource (PUT request) can trigger cache invalidation for related entries.
-
-### 5. Performance Metrics
-The example tracks and displays:
-- Average response times for cached vs uncached requests
-- Cache hit rates
-- Total time saved through caching
-- Memory usage and cache statistics
-
-## API Endpoints
-
-The example server provides these endpoints:
-
-- `GET /api/products` - List all products (tag: products)
-- `GET /api/products/:id` - Get product by ID (tags: products, product:{id})
-- `GET /api/products/category/:category` - Get products by category (tags: products, category:{category})
-- `GET /api/recommendations/:userId` - Get personalized recommendations (tag: recommendations)
-- `GET /api/stats` - Get statistics (expensive operation) (tag: stats)
-- `PUT /api/products/:id` - Update product (invalidates cache)
-- `POST /api/admin/invalidate-cache` - Manual cache invalidation by tags
-
-## Configuration Options
-
-The example demonstrates key configuration options:
-
-```javascript
-const cacheStore = new ValkeyCacheStore({
-  redis: 'redis://localhost:6379',
-  ttl: 3600 * 1000,           // Default TTL: 1 hour
-  tbd: 300 * 1000,            // Time before deletion: 5 minutes
-  cacheTagsHeader: 'Cache-Tags', // Header for cache tags
-  tracking: true,             // Enable client-side tracking
-  trackingCacheSize: 100,     // LRU cache size
-  errorCallback: (err) => {   // Custom error handling
-    logger.error(err)
-  }
-})
-```
-
-## Best Practices Demonstrated
-
-1. **Structured Logging**: Using Pino for production-grade logging
-2. **Error Handling**: Graceful error handling with proper cleanup
-3. **Performance Monitoring**: Tracking cache effectiveness
-4. **Cache Headers**: Proper use of Cache-Control headers
-5. **Tag Strategy**: Logical grouping of cache entries for efficient invalidation
-6. **Resource Cleanup**: Proper connection closing on shutdown
-
-## Extending the Example
-
-You can extend this example by:
-
-1. Adding authentication and per-user caching
-2. Implementing cache warming strategies
-3. Adding Valkey Cluster support for high availability
-4. Implementing cache stampede protection
-5. Adding metrics export (Prometheus, etc.)
-6. Implementing partial cache invalidation patterns
-
-## Troubleshooting
-
-If you encounter issues:
-
-1. Ensure Valkey is running: `valkey-cli ping` (should return PONG)
-2. Check Valkey connectivity: `valkey-cli -h localhost -p 6379 ping`
-3. Verify server is running on port 3000
-4. Check logs for error messages
-5. Ensure you're using Node.js >= 22.18.0
-
-## Performance Results
-
-Typical performance improvements you should see:
-
-- **First request**: 100-500ms (origin server latency)
-- **Cached request**: 1-5ms (Valkey lookup only)
-- **Speed improvement**: 20-100x faster
-- **Cache hit rate**: 80-90% in typical usage
-
-The exact numbers depend on your hardware and network configuration.
+See [Monitoring](../README.md#monitoring) for error reporting and write counts.

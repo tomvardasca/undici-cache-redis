@@ -4,52 +4,128 @@ A [Valkey](https://valkey.io) cache store for the cache interceptor of [Undici](
 
 It started as a fork of [undici-cache-redis](https://github.com/platformatic/undici-cache-redis). It uses [iovalkey](https://github.com/valkey-io/iovalkey).
 
-- One command per lookup and one script call per write. On a Cluster a write sends one more for each cache tag.
+- A local hit sends no commands. A lookup in Valkey usually takes one `HMGET`. A write takes one script call, plus one per tag on a Cluster.
 - Responses expire on the server. The store never scans the keyspace.
 - Client-side caching: a process answers repeated lookups from memory, and the server tells it when a URL changes.
 - Cache tags: delete every response that has a tag.
 - Valkey Cluster.
 
+> **Upgrading from 1.0.0:** The changes below are in the repository. The npm release still has the original tracking and tag behavior. See [Upgrade notes](#upgrade-notes) before deploying.
+
 ## Install
 
 ```bash
-npm install undici-cache-valkey
+npm install undici undici-cache-valkey
 ```
+
+For Node.js 20, use the [Undici 7 install command](#requirements). Undici 8 requires Node.js 22.19 or later.
 
 ## Usage
 
+Start Valkey 9 and the [example server](./example/README.md) on ports 6379 and 3000. Run this as an ES module:
+
 ```js
-import { Agent, interceptors, setGlobalDispatcher } from 'undici'
+import { Agent, interceptors, request } from 'undici'
 import { ValkeyCacheStore } from 'undici-cache-valkey'
 
 const store = new ValkeyCacheStore({
   clientOpts: { host: 'localhost', port: 6379 },
   keyPrefix: 'my-app:',
-  cacheTagsHeader: 'cache-tags'
+  cacheTagsHeader: 'cache-tags',
+  maxCount: 1000,
+  maxSize: 64 * 1024 * 1024,
+  maxEntrySize: 4 * 1024 * 1024
 })
+const dispatcher = new Agent().compose(interceptors.cache({ store }))
 
-setGlobalDispatcher(new Agent().compose(interceptors.cache({ store })))
-
-// fetch() and undici.request() now use the cache
-const response = await fetch('https://api.example.com/users/123')
-
-await store.close()
+try {
+  const { body } = await request('http://localhost:3000/api/products/1', { dispatcher })
+  console.log(await body.json())
+} finally {
+  await dispatcher.close()
+  await store.close()
+}
 ```
+
+In a service, reuse the dispatcher and store until shutdown. Consume the response body so Undici can finish the cache write. The origin sets `Cache-Control`. Undici decides when to reuse or revalidate a response.
 
 ## Options
 
 | Option | Default | |
 | --- | --- | --- |
 | `clientOpts` | `{}` | Options for the iovalkey client. |
-| `client` | | An iovalkey `Redis` or `Cluster` client to use. `close()` does not close it. |
+| `client` | | An existing iovalkey client. The store duplicates a standalone client for tracking. You close the original client. |
 | `clusterUrl`, `startupNodes`, `clusterOptions` | | Connect to a Valkey Cluster. `clusterUrl` can be the configuration endpoint of AWS ElastiCache. |
 | `keyPrefix` | `clientOpts.keyPrefix` or `''` | Prefix of every key. |
 | `tracking` | `true` | Client-side caching. Not available with a cluster. |
 | `maxCount`, `maxSize` | no limit | Entries, and bytes of bodies, kept in the memory of the process by client-side caching. |
-| `maxEntrySize` | no limit | Responses with a body of this size or larger are not stored. |
+| `maxEntrySize` | no limit | A limit in bytes. The store skips bodies at or above this size. Zero disables writes. |
 | `cacheTagsHeader` | | Response header with the cache tags of a response, separated by commas. |
-| `cacheErrorResponses` | `false` | Store responses with status 500 or higher. |
-| `errorCallback` | logs the error | Called with every error of the store. A failed lookup is a miss. |
+| `cacheErrorResponses` | `false` | Allow 5xx responses that Undici marks as cacheable. |
+| `errorCallback` | logs the error | Reports store operation and tracking setup errors. |
+| `meter` | disabled | An application-owned [OpenTelemetry meter](#monitoring). |
+
+## Monitoring
+
+Pass an [OpenTelemetry](https://opentelemetry.io/docs/languages/js/instrumentation/#metrics) meter to enable metrics for one store. The package has no OpenTelemetry dependency. Omit `meter` to skip instrumentation, including clock reads for timings.
+
+Configure your application's meter provider and exporter before creating the store. A default provider without an SDK discards measurements.
+
+```js
+import { metrics } from '@opentelemetry/api'
+import { ValkeyCacheStore } from 'undici-cache-valkey'
+
+const store = new ValkeyCacheStore({
+  meter: metrics.getMeter('my-app')
+})
+```
+
+| Instrument | What it measures |
+| --- | --- |
+| `undici.cache.local.hits` | Responses served from local memory. |
+| `undici.cache.local.misses` | Lookups answered by a remembered empty URL. |
+| `undici.cache.events` | Count by `operation` and `outcome` (below). |
+| `undici.cache.duration` | Histogram in milliseconds by `operation` and `outcome` for Valkey lookups, writes and purges. Write timing starts after the body arrives. |
+| `undici.cache.memory.entries` | Up/down counter of entries held locally. |
+| `undici.cache.memory.size` | Up/down counter of local body bytes. Excludes metadata and remembered misses. |
+
+Local lookups update a single counter without attributes. To calculate the store hit rate, divide local hits plus `get:hit` events by all local lookups plus all `get` events. Undici can revalidate a hit with the origin before serving it.
+
+| `operation` | `outcome` |
+| --- | --- |
+| `get` | `hit`, `miss`, `error` |
+| `write` | `success`, `error`, or a skip reason: `status`, `head`, `size`, `expired`, `vary` |
+| `delete`, `deleteKeys`, `deleteTags` | `success`, `error` |
+| `tracking` | `ready`, `disconnected`, `invalidate`, `flush`, `error` |
+| `memory` | `store`, `evict`, `skipped` |
+
+Stores sharing a meter contribute to the same totals. Metrics omit URLs, headers and tags. Call `store.close()` to release local counts. Your application owns SDK shutdown.
+
+A lookup error counts separately and returns a miss to Undici. The store calls `errorCallback(err)` on failure. A failed write also fails its stream. Await purges and handle rejection. A multi-key purge can fail after some deletes succeed.
+
+The existing `store.on('write', listener)` hook receives entry metadata when the write script succeeds.
+
+### Attributes on Undici HTTP spans
+
+If you use `@opentelemetry/instrumentation-undici`, add `cacheSpanAttributes` to its `startSpanHook` and wrap the cache interceptor with `traceCache`. Register the instrumentation once in your tracing setup. This works independently of the meter.
+
+```js
+import { UndiciInstrumentation } from '@opentelemetry/instrumentation-undici'
+import { Agent, interceptors } from 'undici'
+import { ValkeyCacheStore, cacheSpanAttributes, traceCache } from 'undici-cache-valkey'
+
+const instrumentation = new UndiciInstrumentation({
+  startSpanHook: cacheSpanAttributes
+})
+// Include instrumentation in your application's OpenTelemetry SDK setup.
+const store = new ValkeyCacheStore()
+const dispatcher = new Agent().compose(traceCache(interceptors.cache({ store })))
+```
+
+- `undici.cache.lookup`: `hit`, `miss`, `local-hit`, `local-miss`, `error` or `bypass`.
+- `undici.cache.lookup.duration_ms`: time spent in the store before the network span starts. Omitted on bypass.
+
+A lookup hit can trigger an origin request for revalidation. A response served entirely from cache has no Undici network span. Use the counters for those hits. The hook adds no URLs, keys or tags.
 
 ## Cache tags
 
@@ -63,9 +139,9 @@ await store.deleteTags([['products', 'category:shoes']])
 
 `store.delete(key)` deletes every response of the URL. Undici calls it after an unsafe request, for example a `POST`, to the URL. It also deletes the responses that have all the cache tags of a deleted response.
 
-`deleteTags()` deletes the responses of the key prefix of the store.
+`deleteTags()` operates within the store's key prefix. Top-level items match independently. For example, `['a', 'b']` purges either tag and `[['a', 'b']]` requires both.
 
-A tag lists a response until the response expires. If the origin answers a URL again without one of its tags, a purge of that tag still deletes the response. A purge can delete too much. It does not leave a tagged response behind.
+The store splits each header value on commas, trims whitespace and drops empty or duplicate tags. Tags are case-sensitive. See [Limits](#limits) for expiration and eviction rules.
 
 ## Client-side caching
 
@@ -73,7 +149,11 @@ With `tracking: true`, the store keeps the responses it reads in memory. Valkey 
 
 The store clears its memory when it loses one of its two connections. It trusts its memory again when tracking is restored.
 
-Client-side caching needs a standalone server. The store turns it off for a cluster.
+Each tracking store owns two connections. One reads and writes entries. The other receives invalidations. When you pass a standalone `client`, the store duplicates it for both connections so each store has its own redirect. Set `tracking: false` to use the supplied connection directly. Cluster mode disables tracking automatically.
+
+Set `maxCount` and `maxSize` to bound local storage. The store evicts all variants of the least recently used URL together. Bodies larger than `maxSize` bypass local storage. Valkey still stores them if they fit under `maxEntrySize`. Each store remembers up to 10,000 empty URLs separately.
+
+Local hits return independent copies of response buffers and metadata. Copy time increases with body size. Measure your payloads with [the multi-process benchmark](./benchmarks/README.md#multi-process-store).
 
 ## Cluster
 
@@ -85,26 +165,34 @@ All the responses of a URL are in one key, so they are in one slot. Each tag is 
 
 ## Manager
 
-`ValkeyCacheManager` lists and deletes entries. It is meant for tools, not for the request path.
+`ValkeyCacheManager` connects to a standalone server. Use it for administrative tasks. Pass the prefix to each method. The manager ignores `clientOpts.keyPrefix`.
 
 ```js
 import { ValkeyCacheManager } from 'undici-cache-valkey'
 
 const manager = new ValkeyCacheManager({ clientOpts: { host: 'localhost' } })
 
-// The key prefix is a glob pattern here. '*' lists the entries of every prefix.
-await manager.streamEntries((entry) => {
-  console.log(entry.id, entry.keyPrefix, entry.origin, entry.path, entry.cacheTags)
-}, 'my-app:')
+const prefix = 'my-app:'
+try {
+  let id
+  await manager.streamEntries((entry) => {
+    id ??= entry.id
+    console.log(entry.id, entry.statusCode)
+  }, prefix)
 
-const body = await manager.getResponseById(id, 'my-app:')
-const sameTags = await manager.getDependentEntries(id, 'my-app:')
-await manager.deleteIds([id], 'my-app:')
-
-await manager.close()
+  if (id) {
+    const body = await manager.getResponseById(id, prefix)
+    const related = await manager.getDependentEntries(id, prefix)
+    console.log({ bodyLength: body?.length, related: related.length })
+  }
+} finally {
+  await manager.close()
+}
 ```
 
-`streamEntries()` scans the whole keyspace. The other methods do not.
+`streamEntries()` scans the whole keyspace and reads the bodies. Only this method accepts a glob such as `'*'` for every prefix. Use the exact `entry.keyPrefix` for other methods. `getResponseById()` decodes the body as UTF-8 and returns `null` if the entry is gone.
+
+`manager.deleteIds([id], prefix)` can also delete other entries that share all the selected entry's tags.
 
 ## How it is stored
 
@@ -115,7 +203,7 @@ await manager.close()
 | `entries:{u}` | hash | One field for each cached response of the URL. A field holds the head of the response as JSON, a newline and the body. It expires at the `deleteAt` of the response. The `names` field lists the method and `Vary` header names of the responses written to the key. |
 | `tags:{t}` | hash | One field for each response written with the tag, named by the id of the response. It expires at the latest `deleteAt` the response was written with. |
 
-The field of a response is `method:names:hash`. `names` are the header names of its `Vary`, and `hash` covers the values the request had for them. A lookup computes the field for each set of names it has seen and reads them, with `names`, in one `HMGET`. A URL that varies on other names costs one more command, once for each process.
+The field of a response is `method:names:hash`. `names` are the header names of its `Vary`, and `hash` covers the values the request had for them. Each store remembers up to eight sets of names. A lookup reads the predicted fields and `names` in one `HMGET`. If `names` lists an unfamiliar set for this method, the store sends one more `HMGET`.
 
 An `entries:{u}` key also expires as a whole, with its last field. The `volatile-*` policies can then evict it. A `tags:{t}` key has no expiration of its own, so they never evict it. Valkey removes it with its last field.
 
@@ -125,14 +213,23 @@ An `entries:{u}` key also expires as a whole, with its last field. The `volatile
 - `deleteTags()` also deletes a response that was written again without the tag, while the old one could still exist.
 - `delete()` and `deleteKeys()` read the responses of the URL to find their tags, bodies included.
 - `deleteTags()` reads every member of the tag with one `HKEYS`.
-- Clocks: a response is served until its `deleteAt` on the clock of the process, and removed at `deleteAt` on the clock of the server.
+- Keep application and Valkey clocks in sync. Each checks `deleteAt` against its own clock. On a Cluster, a fast tag node can expire a tag before the entry node expires its response. A purge during that interval misses the response.
+
+## Upgrade notes
+
+When upgrading from 1.0.0:
+
+- Catch rejections from `delete()`, `deleteKeys()` and `deleteTags()`. Version 1.0.0 only reported failures through `errorCallback`.
+- Check your connection budget if you inject a standalone client with tracking enabled. The original connection remains yours.
+- If an origin used spaces or repeated tag headers, old tag memberships can differ. Use a fresh `keyPrefix` on rollout or let old entries expire before relying on normalized tags.
+- Use non-negative integer limits or `Infinity`. Setting `maxEntrySize: 0` now disables writes.
 
 ## Coming from undici-cache-redis
 
 What is new:
 
 - A response is one hash field that expires on the server (`HSETEX`, new in Valkey 9). There are no index keys and no key per response, so nothing needs a cleanup job.
-- A lookup sends one command and a write one script call. At 20% hits the [benchmark](#benchmarks) sends 1.6 commands per request, down from 14.5.
+- At 20% hits on `longtail` with tracking, the [benchmark](#benchmarks) sends 1.6 commands per request, down from 14.5.
 - The sources are TypeScript. The package is an ES module with type declarations, and `require()` loads it too.
 - Property tests, mutation testing and TLA+ models check the store. See [How it is verified](#how-it-is-verified).
 
@@ -149,11 +246,11 @@ What changes for callers:
 
 | Method | What it covers | Result |
 | --- | --- | --- |
-| Tests on a real server | `npm test` runs 59 tests on Valkey 9. `npm run test:cluster` runs 5 on a 3-node Cluster. | CI runs them on Node.js 22 and 24, with Valkey 9.0 and 9.1. |
+| Tests on a real server | `npm test` runs 66 tests on Valkey 9. `npm run test:cluster` runs 5 on a 3-node Cluster. | CI runs standalone tests on Node.js 22 and 24 with Valkey 9.0 and 9.1. The Cluster job uses Node.js 24 and Valkey 9.1. |
 | Several processes | 5 of those tests start processes that share one server. A write, a rewrite, a more specific variant and a purge in one process must reach the memory of every other. | Part of `npm test`. |
-| Property tests ([fast-check](https://fast-check.dev)) | 40 random sequences of writes, lookups, deletes, purges and expirations run on three stores that share one server. Every lookup is compared with a model. Three more properties cover `Vary` normalization, `Vary` matching, and the key and id formats, with 200 to 500 cases each. | Found one bug: memory served a less specific variant than the server would. |
+| Property tests ([fast-check](https://fast-check.dev)) | 40 random sequences of writes, lookups, deletes, purges and expirations run on three stores that share one server. Every lookup is compared with a model. Another 50 cases check binary chunks, response isolation and local memory accounting. Three more properties cover `Vary` normalization, `Vary` matching, and the key and id formats, with 200 to 500 cases each. | Found one bug: memory served a less specific variant than the server would. |
 | Mutation testing ([Stryker](https://stryker-mutator.io)) | `npm run test:mutation` changes the code of `lib/` one place at a time. A test must fail for each change. | 90.08% of 665 changes were detected: 578 killed, 21 timed out, 52 survived, 14 had no test. The survivors are equivalent code, error logging, and guards that need control of the clock or of a dying connection. |
-| TLA+ models | Four models of the race rules: the version check of the memory cache, cache tags, client-side tracking, and the lookup of a variant. `npm run test:tla` checks 14 properties over every order of events the bounds allow. | 30 of 30 checks. 10 run a model as the code is. 20 switch on one mistake, and each breaks its property. No bug found in the code. |
+| TLA+ models | Four models of the race rules: the version check of the memory cache, cache tags, client-side tracking, and the lookup of a variant. `npm run test:tla` checks 14 properties over every order of events the bounds allow. | 30 of 30 checks. The 10 baseline runs pass. Each of the 20 injected mistakes breaks its expected property. |
 | Types and lint | `npm run test:typescript` checks the library, tests, benchmarks and examples. `npm run lint` runs ESLint. | Clean. |
 | The package | The 1.0.0 tarball was installed in an empty project and ran a miss, a hit, a hit in a second store, a purge and a manager listing through Undici. | Passed on Node.js 20.19 with Undici 7, and on 22.18 and 24 with Undici 8. |
 
@@ -161,12 +258,18 @@ The models are bounded: [tla/README.md](./tla/README.md) lists the bounds, the m
 
 ## Benchmarks
 
-`benchmarks/pods.ts` measures the store without HTTP. Four processes share one server, each with its own store and 16 requests in flight. A request is a lookup, and a write when the lookup misses.
+See the [OpenTelemetry and local lookup checks](./benchmarks/README.md#opentelemetry-and-local-lookup-checks). The earlier [comparison with 1.0.0](./benchmarks/README.md#comparison-with-100) measured the buffer isolation and deletion changes. Deleting 16 variants of one URL transferred 1.06 MB instead of 16.86 MB. With tracking, isolated response buffers cost 3% to 51% of throughput in the multi-process run. The single-process test of 512 variants per URL ran 3.2 times as fast.
+
+### Historical results: 1.0.0 vs the Redis store
+
+`benchmarks/pods.ts` measures store operations without HTTP. Four processes share one server, each with its own store and 16 operations in flight. The hit percentage selects lookups of preloaded URLs. The remaining operations depend on the workload.
+
+**Use a disposable server.** `pods.ts` runs `FLUSHALL` before it seeds the data. See the [benchmark guide](./benchmarks/README.md) for commands and metric definitions.
 
 | Workload | A request that is not a hit |
 | --- | --- |
 | `longtail` | asks for a new URL of its process, which is then cached |
-| `refresh` | asks for a hot URL that changed, which is cached again for every process |
+| `refresh` | writes a replacement for a shared hot URL without a preceding lookup |
 | `uncacheable` | asks for a URL whose responses are never cached |
 
 The baseline is the Redis store this package started from (`@tomvardasca/undici-cache-redis`, commit `3973170`), on the same server and machine: Valkey 9.1, Node.js 24 in Docker, Apple M2 Pro. Each number is the mean of 2 interleaved rounds of 4 seconds. Rounds differ by 1% to 10%.
@@ -188,9 +291,7 @@ With client-side tracking, the default:
 | uncacheable | 75% | 1,910,224 | 2,206,024 | x1.15 | under 0.01 | 0 / 0 |
 | uncacheable | 95% | 1,794,614 | 2,215,906 | x1.23 | under 0.01 | 0 / 0 |
 
-With `tracking: false`, `longtail` is x1.62 to x1.89 and `refresh` x1.60 to x2.39. `uncacheable` goes from x0.97 at 20% hits to x1.60 at 95%. The x0.97 is a tie: both stores send one command for a miss. One `refresh` round at 20% hits stalled while the host paused the server. Four clean reruns gave 54.6k to 56.8k req/s, against 19.1k to 21.6k for the Redis store.
-
-`node benchmarks/pods.ts --lib path/to/another/index.js` runs the same workloads on another version.
+With `tracking: false`, `longtail` is x1.62 to x1.89 and `refresh` x1.60 to x2.39. `uncacheable` goes from x0.97 at 20% hits to x1.60 at 95%. At x0.97 this store measured 3% slower. Both stores send one command for a miss. One `refresh` round at 20% hits stalled while the host paused the server. Four clean reruns gave 54.6k to 56.8k req/s, against 19.1k to 21.6k for the Redis store.
 
 `npm run bench` puts the store behind an HTTP proxy and loads it with [autocannon](https://github.com/mcollina/autocannon): 10 connections for 30 seconds. One run on the same machine:
 
@@ -205,24 +306,32 @@ See [benchmarks/README.md](./benchmarks/README.md).
 
 ## Requirements
 
-- Node.js 20.19 or later. The package is an ES module. CommonJS code loads it with `require()`.
-- Valkey 9.0 or later, with scripts (`EVALSHA`) allowed
-- Undici 7 or later
+- Node.js 20.19 or later with Undici 7 or later. On Node.js 20, run `npm install undici@7 undici-cache-valkey`. Undici 8 requires Node.js 22.19 or later.
+- Valkey 9.0 or later. Allow `EVAL` and `EVALSHA` for writes. Standalone tracking also uses `CLIENT ID`, `CLIENT TRACKING` and `SUBSCRIBE` on `__redis__:invalidate`.
 
 ## Development
 
-The sources, tests, benchmarks and examples are TypeScript. Node.js 22.18 or later runs them directly, so only a release needs a build.
+Node.js 22.18 or later runs the TypeScript sources directly. Use Node.js 24 to match the build environment.
+
+**Use disposable Valkey instances.** The tests run `FLUSHALL` on localhost:6379. The Cluster tests clear every primary of the cluster selected by `CLUSTER_URL` (default `redis://127.0.0.1:7000`). A key prefix offers no protection.
 
 ```bash
+npm ci
 npm run valkey        # Valkey 9 and a 3-node cluster, with Docker
-npm test
-npm run test:cluster
+VALKEY_ALLOW_FLUSH=1 npm test
+VALKEY_ALLOW_FLUSH=1 npm run test:cluster
 npm run test:typescript   # type-checks everything
 npm run test:tla      # model-checks the TLA+ models, needs tla-checker
-npm run test:mutation # Stryker, about 90 minutes with one worker
+VALKEY_ALLOW_FLUSH=1 npm run test:mutation # Stryker, about 90 minutes with one worker
 npm run lint
 npm run build         # JavaScript and type declarations in dist/
 npm run bench         # the proxy benchmark
+```
+
+To reproduce a fast-check run on a disposable instance, set the seed and number of cases per property:
+
+```bash
+VALKEY_ALLOW_FLUSH=1 FC_SEED=38101 FC_NUM_RUNS=50 node --test test/properties.test.ts
 ```
 
 [tla/](./tla/README.md) has the TLA+ models. They are checked with [tla-checker](https://github.com/fabracht/tla-rs), which installs with `cargo install tla-checker --version 0.24.11`.

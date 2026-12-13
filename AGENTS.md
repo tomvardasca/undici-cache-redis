@@ -47,14 +47,12 @@ Rules that keep it race-safe:
 
 ### Testing
 ```bash
-# Run all tests (requires Valkey running)
-npm test
-
-# Start Valkey containers for testing
+# Use disposable servers only. The tests erase all databases.
 npm run valkey
+VALKEY_ALLOW_FLUSH=1 npm test
 
 # Run the cluster tests (requires the valkey-cluster container)
-npm run test:cluster
+VALKEY_ALLOW_FLUSH=1 npm run test:cluster
 
 # Type-check the library, tests, benchmarks and examples
 npm run test:typescript
@@ -63,7 +61,7 @@ npm run test:typescript
 npm run build
 
 # Run mutation testing on lib/ (Stryker, about 90 minutes with one worker)
-npm run test:mutation
+VALKEY_ALLOW_FLUSH=1 npm run test:mutation
 
 # Model-check the TLA+ models in tla/ (needs `cargo install tla-checker --version 0.24.11`)
 npm run test:tla
@@ -75,24 +73,7 @@ npm run test:tla
 npm run bench
 ```
 
-The benchmark script automatically:
-- Checks prerequisites (Node.js, dependencies, Valkey connection)
-- Starts Valkey if needed: `npm run valkey`
-- Starts the backend server if not already running
-- Runs all three benchmark scenarios (No Cache, Memory Cache, Valkey Cache)
-- Provides comprehensive performance comparison and analysis
-- Cleans up all processes when finished
-
-**Manual benchmarking** (for debugging):
-```bash
-# Start backend server manually
-node example/server.ts
-
-# Run individual benchmark scenarios
-node benchmarks/bench-proxy-no-cache.ts      # No caching baseline
-node benchmarks/bench-proxy-memory-cache.ts  # In-memory caching  
-node benchmarks/bench-proxy-valkey-cache-only.ts   # Valkey caching
-```
+Start Valkey first. The runner starts the origin and compares four proxy configurations: no cache, Undici memory, Valkey and Valkey with tracking. It stops the servers it starts. See benchmarks/README.md for individual runs and the multi-process benchmark. The latter requires a disposable server and `--allow-flush`.
 
 ### Code Quality
 ```bash
@@ -114,10 +95,10 @@ Test helper functions are available in test/helper.ts:8 for Valkey cleanup and d
 ## Code Patterns
 
 ### Error Handling
-Store methods catch errors and pass them to `opts.errorCallback` (default: log to console). A failed lookup is a miss. A failed write fails the write stream.
+Store methods catch errors and pass them to `opts.errorCallback` (default: log to console). A failed lookup is a miss. A failed write fails the write stream. Purges reject on failure. Pass an OpenTelemetry `meter` to collect metrics. The application owns the meter provider.
 
 ### Client-Side Tracking
-Enabled by default on a standalone server (`tracking: false` disables it). Invalidations are redirected to a second connection. When either connection drops the tracking cache is cleared, and it is only used again once tracking is restored.
+Enabled by default on a standalone server (`tracking: false` disables it). Tracking uses a private pair of connections, duplicated from an injected standalone client when supplied. When either connection drops the tracking cache is cleared, and it is only used again once tracking is restored.
 
 ### Cache Tagging
 `cacheTagsHeader` names the response header with the tags. `deleteTags()` reads the tag hashes and deletes the listed entries.
