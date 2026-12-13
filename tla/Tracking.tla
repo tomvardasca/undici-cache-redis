@@ -7,7 +7,8 @@
 \* invalidation to a second connection of the store (the subscriber).
 \* Replies and invalidations travel on different connections, so they arrive
 \* in any order. Either connection can die at any time, and the store only
-\* notices later.
+\* notices later. The error callbacks only report failures. The close
+\* event on either connection disables tracking.
 \*
 \* Other stores are the environment: they only reach this store by changing
 \* the key on the server (OtherWrite, Flush).

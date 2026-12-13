@@ -480,6 +480,25 @@ test('tracking cache remembers hits and misses until the URL changes', async (t)
   strictEqual(await lookups(), before + 1)
 })
 
+test('both private tracking connections report errors to the store', async (t) => {
+  const client = new Redis()
+  t.after(() => client.quit())
+  const main = client.duplicate()
+  const subscriber = client.duplicate()
+  t.mock.method(client, 'duplicate', () => main)
+  t.mock.method(main, 'duplicate', () => subscriber)
+  const errors: Error[] = []
+  const store = createStore(t, { client, tracking: true, errorCallback: err => errors.push(err) })
+
+  const readError = new Error('read connection')
+  const subscriptionError = new Error('subscription')
+  main.emit('error', readError)
+  subscriber.emit('error', subscriptionError)
+  await store.close()
+  main.emit('error', new Error('closed'))
+  deepStrictEqual(errors, [readError, subscriptionError])
+})
+
 test('stores sharing an injected client have independent tracking and immutable snapshots', async (t) => {
   const client = new Redis()
   t.after(() => client.quit())

@@ -396,6 +396,9 @@ class ValkeyCacheStore extends EventEmitter implements CacheStore {
       }
     }
 
+    client.on('error', onError)
+    subscriber.on('error', onError)
+
     let setups = 0
     const disable = (): void => {
       setups++
