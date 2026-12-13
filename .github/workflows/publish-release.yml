@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'The version number to tag and release'
+        description: 'Confirm the version committed on main (for example 2.0.0)'
         required: true
         type: string
       prerelease:
@@ -30,23 +30,18 @@ jobs:
           registry-url: 'https://registry.npmjs.org'
       - run: npm install npm -g
       - run: npm ci
-      - name: Set the package and lockfile version
+      - name: Verify the release version
         env:
           REQUESTED: ${{ inputs.version }}
         run: |
-          version="${REQUESTED#v}"
-          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || exit 1
-          npm version --no-git-tag-version --ignore-scripts "$version"
-          echo "VERSION=$(node -p "require('./package.json').version")" >> "$GITHUB_ENV"
+          version=$(node -p "require('./package.json').version")
+          test "$version" = "${REQUESTED#v}"
+          test "$version" = "$(node -p "require('./package-lock.json').version")"
+          test "$version" = "$(node -p "require('./package-lock.json').packages[''].version")"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
       # Needs a trusted publisher for this workflow in the npm settings of the
       # package. Nothing is pushed if the publish fails.
       - run: npm publish --access public --tag ${{ inputs.prerelease == true && 'next' || 'latest' }}
-      - name: Commit the version
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -m "chore: release v$VERSION" -- package.json package-lock.json
-          git push origin HEAD:${{ github.ref }}
       # The tags v1.0.0 and v1.0.1 belong to undici-cache-redis, so the tags of
       # this package carry its name
       - name: Create the release
