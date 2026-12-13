@@ -202,7 +202,7 @@ ReplyIncomplete(i) ==
   /\ lookup[i].pc = "reply"
   /\ lookup[i].listed /= {}
   /\ Unknown(i) /= <<>>
-  /\ known' = KnownNow(i)
+  /\ known' = (IF Bug = "neverForgetsNames" THEN KnownNow(i) ELSE Trim(KnownNow(i)))
   /\ lookup' = [lookup EXCEPT ![i] = [lookup[i] EXCEPT !.cand = Candidates(i) \o Unknown(i), !.pc = "sentMore"]]
   /\ UNCHANGED <<live, names, memory, miss, lookupOk>>
 
@@ -228,7 +228,5 @@ MemoryIsRight ==
   /\ \A f \in memory, r \in Requests : Matches(f, r) => f = Best(r)
   /\ miss => (live = {} /\ memory = {})
 
-\* A lookup that waits for its second reply can hold one more
-KnownIsBounded ==
-  (\A i \in Lookups : lookup[i].pc \notin {"sentMore", "replyMore"}) => Len(known) <= MaxKnown
+KnownIsBounded == Len(known) <= MaxKnown
 ====

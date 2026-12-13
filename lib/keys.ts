@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { hash as digest } from 'node:crypto'
 
 /**
  * Key layout. `{u}` is a hash of origin + path and `{t}` a hash of a cache
@@ -69,8 +69,8 @@ function entryField (method: string, names: string, headers: Record<string, stri
   return `${method}:${names}:${hash(JSON.stringify(values))}`
 }
 
-function entryId (url: Url, field: string): string {
-  return `${urlHash(url)}:${field}`
+function entryId (key: string, field: string): string {
+  return `${key.slice(-33, -1)}:${field}`
 }
 
 function parseEntryId (keyPrefix: string, id: string): { key: string, field: string } {
@@ -87,7 +87,7 @@ function tagKey (keyPrefix: string, tag: string): string {
 }
 
 function hash (value: string): string {
-  return createHash('sha256').update(value).digest('hex').slice(0, 32)
+  return digest('sha256', value, 'hex').slice(0, 32)
 }
 
 export {

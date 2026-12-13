@@ -104,6 +104,10 @@ function countNames (names: string): number {
   return names === '' ? 0 : names.split(',').length
 }
 
+function trimNames (names: Set<string>): void {
+  while (names.size > MAX_KNOWN_NAMES) names.delete(names.values().next().value!)
+}
+
 function parseEntry (field: string, value: Buffer): Entry {
   const headEnd = value.indexOf(10)
   return { field, head: JSON.parse(value.toString('utf8', 0, headEnd)), body: value.subarray(headEnd + 1) }
@@ -128,10 +132,11 @@ async function findEntry (
   request: CacheKey
 ): Promise<{ entry?: Entry, empty: boolean, mostSpecific?: boolean }> {
   const { method } = request
-  const headers = normalizeHeaders(request.headers)
   // Other lookups change knownNames while this one waits
   const candidates = [...knownNames]
-  const fields = candidates.map(names => entryField(method, names, headers))
+  let headers: ReturnType<typeof normalizeHeaders> | undefined
+  const fieldFor = (names: string) => entryField(method, names, names ? (headers ??= normalizeHeaders(request.headers)) : {})
+  const fields = candidates.map(fieldFor)
   const [listed, ...values] = await client.hmgetBuffer(key, 'names', ...fields)
   if (!listed) return { empty: true }
 
@@ -146,17 +151,21 @@ async function findEntry (
     knownNames.add(names)
   }
   if (unknown.length > 0) {
+    // A failed second lookup must not leave the shared set over its limit.
+    trimNames(knownNames)
     candidates.push(...unknown)
-    fields.push(...unknown.map(names => entryField(method, names, headers)))
-    values.push(...await client.hmgetBuffer(key, ...fields.slice(-unknown.length)))
+    const missing = unknown.map(fieldFor)
+    fields.push(...missing)
+    values.push(...await client.hmgetBuffer(key, ...missing))
   }
 
   // The entry that matches the request on the most header names
   let best = -1
   let bestCount = -1
   for (let i = 0; i < candidates.length; i++) {
+    if (!values[i]) continue
     const count = countNames(candidates[i])
-    if (values[i] && count > bestCount) {
+    if (count > bestCount) {
       best = i
       bestCount = count
     }
@@ -167,7 +176,7 @@ async function findEntry (
     knownNames.delete(candidates[best])
     knownNames.add(candidates[best])
   }
-  while (knownNames.size > MAX_KNOWN_NAMES) knownNames.delete(knownNames.values().next().value!)
+  trimNames(knownNames)
 
   if (best === -1) return { empty: false }
 
@@ -183,7 +192,7 @@ async function writeEntry ({ client, keyPrefix, trackingCache }: Context, method
   const key = entriesKey(keyPrefix, head)
   const names = Object.keys(head.vary ?? {}).join(',')
   const field = entryField(method, names, head.vary ?? {})
-  const id = entryId(head, field)
+  const id = entryId(key, field)
   const deleteAt = String(head.deleteAt)
   const value = Buffer.concat([Buffer.from(`${JSON.stringify(head)}\n`), ...body])
   const tagKeys = head.tags.map(tag => tagKey(keyPrefix, tag))
@@ -233,7 +242,7 @@ async function deleteEntries (ctx: Context, key: string, filter?: (field: string
  * entries that were written again without one of the tags.
  */
 async function taggedIds ({ client, keyPrefix }: Pick<Context, 'client' | 'keyPrefix'>, tags: string[]): Promise<string[]> {
-  const [ids = [], ...others] = await Promise.all(tags.map(tag => client.hkeys(tagKey(keyPrefix, tag))))
+  const [ids = [], ...others] = (await Promise.all(tags.map(tag => client.hkeys(tagKey(keyPrefix, tag))))).sort((a, b) => a.length - b.length)
   const inOthers = others.map(ids => new Set(ids))
   return ids.filter(id => inOthers.every(ids => ids.has(id)))
 }
@@ -243,15 +252,27 @@ async function taggedIds ({ client, keyPrefix }: Pick<Context, 'client' | 'keyPr
  * those that had them when they were written before, see taggedIds().
  */
 async function deleteTags (ctx: Context, tags: string[]): Promise<void> {
-  await Promise.all((await taggedIds(ctx, tags)).map((id) => {
-    const { key, field } = parseEntryId(ctx.keyPrefix, id)
+  const groups = groupIds(ctx.keyPrefix, await taggedIds(ctx, tags))
+  await Promise.all(Array.from(groups, async ([key, fields]) => {
     ctx.trackingCache?.deleteGroup(key)
-    return ctx.client.hdel(key, field)
+    await ctx.client.hdel(key, ...fields)
   }))
+}
+
+function groupIds (keyPrefix: string, ids: string[]): Map<string, string[]> {
+  const groups = new Map<string, string[]>()
+  for (const id of ids) {
+    const { key, field } = parseEntryId(keyPrefix, id)
+    const fields = groups.get(key)
+    if (fields) fields.push(field)
+    else groups.set(key, [field])
+  }
+  return groups
 }
 
 export {
   defineScripts,
+  groupIds,
   parseEntry,
   findEntry,
   writeEntry,

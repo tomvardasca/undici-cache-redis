@@ -264,7 +264,7 @@ test('ids and keys parse back to what they were built from', () => {
   fc.assert(fc.property(fc.string(), url, fc.constantFrom('GET', 'OPTIONS', 'M-SEARCH'), names, fc.string(), (keyPrefix, url, method, names, value) => {
     const key = entriesKey(keyPrefix, url)
     const field = entryField(method, names, { accept: value, 'accept-encoding': value })
-    const id = entryId(url, field)
+    const id = entryId(key, field)
 
     assert.deepEqual(parseEntryId(keyPrefix, id), { key, field })
     assert.deepEqual(parseEntriesKey(key), { keyPrefix, urlHash: id.slice(0, 32) })

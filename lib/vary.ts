@@ -13,7 +13,7 @@ export type Vary = Record<string, string | string[] | null>
 function normalizeVary (vary: Vary | undefined): Vary | undefined {
   if (!vary) return
 
-  const normalized: Vary = {}
+  const normalized: Vary = Object.create(null)
   for (const name of Object.keys(vary).sort((a, b) => a.toLowerCase() < b.toLowerCase() ? -1 : 1)) {
     normalized[name.toLowerCase()] = vary[name] ?? null
   }
@@ -22,9 +22,9 @@ function normalizeVary (vary: Vary | undefined): Vary | undefined {
 }
 
 function normalizeHeaders (headers: Headers | undefined): Headers {
-  const normalized: Headers = {}
-  for (const name in headers as Headers) {
-    normalized[name.toLowerCase()] = (headers as Headers)[name]
+  const normalized: Headers = Object.create(null)
+  for (const name in headers) {
+    normalized[name.toLowerCase()] = headers[name]
   }
 
   return normalized
@@ -41,8 +41,11 @@ function varyMatches (vary: Vary, headers: Headers): boolean {
 
     if (expected === null) {
       if (actual !== undefined) return false
-    } else if (Array.isArray(expected) || Array.isArray(actual)) {
-      if (JSON.stringify(expected) !== JSON.stringify(actual)) return false
+    } else if (Array.isArray(expected)) {
+      if (!Array.isArray(actual) || actual.length !== expected.length) return false
+      for (let i = 0; i < expected.length; i++) {
+        if (actual[i] !== expected[i]) return false
+      }
     } else if (actual !== expected) {
       return false
     }

@@ -1,7 +1,7 @@
 import { Redis } from 'iovalkey'
 import type { RedisOptions } from 'iovalkey'
 import { parseEntriesKey, parseEntryId } from './keys.ts'
-import { parseEntry, taggedIds, deleteEntries } from './entries.ts'
+import { parseEntry, taggedIds, deleteEntries, groupIds } from './entries.ts'
 import type { Entry } from './entries.ts'
 
 export interface ValkeyCacheManagerOpts {
@@ -75,9 +75,10 @@ class ValkeyCacheManager {
   }
 
   async deleteIds (ids: string[], keyPrefix = ''): Promise<void> {
-    await Promise.all(ids.map((id) => {
-      const { key, field } = parseEntryId(keyPrefix, id)
-      return deleteEntries({ client: this.#client, keyPrefix }, key, other => other === field)
+    const ctx = { client: this.#client, keyPrefix }
+    await Promise.all(Array.from(groupIds(keyPrefix, ids), ([key, fields]) => {
+      const selected = new Set(fields)
+      return deleteEntries(ctx, key, field => selected.has(field))
     }))
   }
 
